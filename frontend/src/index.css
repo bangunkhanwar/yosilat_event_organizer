@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-yosilat-black text-white font-body antialiased;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full font-bold text-sm px-6 py-3 transition-all duration-200;
+  }
+  .btn-emas {
+    @apply bg-yosilat-gold text-yosilat-black shadow-gold hover:-translate-y-1 active:translate-y-0 active:shadow-none;
+  }
+  .btn-garis {
+    @apply border-2 border-yosilat-gold text-yosilat-gold bg-transparent hover:bg-yosilat-gold hover:text-yosilat-black;
+  }
+  .btn-diam {
+    @apply bg-yosilat-surface text-white hover:bg-yosilat-surface2;
+  }
+
+  .btn-kecil {
+    @apply px-4 py-2 text-xs;
+  }
+
+  .kartu {
+    @apply bg-yosilat-charcoal border border-yosilat-garis rounded-2xl;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wide uppercase px-3 py-1.5 rounded-full;
+  }
+  .badge-pending { @apply bg-yosilat-amber/15 text-yosilat-amber; }
+  .badge-valid   { @apply bg-yosilat-hijau/15 text-yosilat-hijau; }
+  .badge-ditolak { @apply bg-yosilat-merah/15 text-yosilat-merah; }
+
+  .field label {
+    @apply block text-xs font-bold mb-1.5 text-white/70 tracking-wide;
+  }
+ .field input,
+  .field select,
+  .field textarea {
+    @apply w-full px-4 py-3.5 border border-yosilat-garis rounded-xl bg-yosilat-surface text-sm text-white placeholder-white/30 transition-colors focus:outline-none focus:border-yosilat-gold focus:ring-4 focus:ring-yosilat-gold/15;
+  }
+
+  .field select {
+    @apply w-full px-4 py-3.5 border border-yosilat-garis rounded-xl bg-yosilat-surface text-sm text-white focus:outline-none focus:border-yosilat-gold focus:ring-4 focus:ring-yosilat-gold/15;
+  }
+}

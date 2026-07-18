@@ -1,0 +1,410 @@
+﻿const pool = require('../config/db');
+const { buatWorkbookAtletEvent, buatWorkbookAtletEventTemplate } = require('../services/export.service');
+
+/** GET /api/admin/events/:eventId/kontingen - daftar kontingen peserta sebuah event */
+async function listKontingenPerEvent(req, res) {
+  const { rows } = await pool.query(
+    `SELECT ek.id AS event_kontingen_id, ek.status, ek.created_at,
+            k.nama_kontingen, k.no_telp, k.alamat,
+            (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id) AS jumlah_atlet,
+            (SELECT COUNT(*) FROM official o WHERE o.event_kontingen_id = ek.id) AS jumlah_official,
+            p.status AS status_pembayaran, p.jumlah_tagihan
+     FROM event_kontingen ek
+     JOIN kontingen k ON k.id = ek.kontingen_id
+     LEFT JOIN pembayaran p ON p.event_kontingen_id = ek.id
+     WHERE ek.event_id = $1
+     ORDER BY k.nama_kontingen ASC`,
+    [req.params.eventId]
+  );
+  res.json({ kontingen: rows });
+}
+
+/** GET /api/admin/event-kontingen/:id - detail lengkap satu kontingen (untuk dilihat admin) */
+async function detailEventKontingen(req, res) {
+  const { id } = req.params;
+
+  const ekRes = await pool.query(
+    `SELECT ek.*, k.nama_kontingen, k.no_telp, k.alamat, e.nama AS event_nama
+     FROM event_kontingen ek
+     JOIN kontingen k ON k.id = ek.kontingen_id
+     JOIN events e ON e.id = ek.event_id
+     WHERE ek.id = $1`,
+    [id]
+  );
+  if (ekRes.rows.length === 0) return res.status(404).json({ message: 'Data tidak ditemukan.' });
+
+  const atletRes = await pool.query(
+    `SELECT a.*, ku.nama AS kategori_usia_nama, kt.kode_kelas, kj.nama AS kategori_jurus_nama
+     FROM atlet a
+     LEFT JOIN kategori_usia ku ON ku.id = a.kategori_usia_id
+     LEFT JOIN kelas_tanding kt ON kt.id = a.kelas_tanding_id
+     LEFT JOIN kategori_jurus kj ON kj.id = a.kategori_jurus_id
+     WHERE a.event_kontingen_id = $1 ORDER BY a.created_at ASC`,
+    [id]
+  );
+  const officialRes = await pool.query('SELECT * FROM official WHERE event_kontingen_id = $1', [id]);
+  const pembayaranRes = await pool.query('SELECT * FROM pembayaran WHERE event_kontingen_id = $1', [id]);
+
+  res.json({
+    eventKontingen: ekRes.rows[0],
+    atlet: atletRes.rows,
+    official: officialRes.rows,
+    pembayaran: pembayaranRes.rows[0] || null,
+  });
+}
+
+/** PUT /api/admin/atlet/:id/nomor - set nomor pertandingan */
+async function setNomorPertandingan(req, res) {
+  const { nomor_pertandingan } = req.body;
+  if (!nomor_pertandingan) return res.status(400).json({ message: 'nomor_pertandingan wajib diisi.' });
+
+  const { rows } = await pool.query(
+    'UPDATE atlet SET nomor_pertandingan = $1 WHERE id = $2 RETURNING *',
+    [nomor_pertandingan, req.params.id]
+  );
+  if (rows.length === 0) return res.status(404).json({ message: 'Atlet tidak ditemukan.' });
+  res.json({ atlet: rows[0] });
+}
+
+/** PUT /api/admin/atlet/:id/verifikasi - admin tandai data atlet valid/ditolak */
+async function verifikasiAtlet(req, res) {
+  const { status_verifikasi, catatan_verifikasi } = req.body;
+  if (!['pending', 'valid', 'ditolak'].includes(status_verifikasi)) {
+    return res.status(400).json({ message: 'status_verifikasi harus pending, valid, atau ditolak.' });
+  }
+  const { rows } = await pool.query(
+    'UPDATE atlet SET status_verifikasi = $1, catatan_verifikasi = $2 WHERE id = $3 RETURNING *',
+    [status_verifikasi, catatan_verifikasi || null, req.params.id]
+  );
+  if (rows.length === 0) return res.status(404).json({ message: 'Atlet tidak ditemukan.' });
+  res.json({ atlet: rows[0] });
+}
+
+/** GET /api/admin/events/:id/export - unduh data atlet event dalam bentuk Excel */
+async function exportEventExcel(req, res) {
+  const hasil = await buatWorkbookAtletEvent(req.params.id);
+  if (!hasil) return res.status(404).json({ message: 'Event tidak ditemukan.' });
+
+  const namaFile = `data-atlet-${hasil.namaEvent.replace(/\s+/g, '-').toLowerCase()}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${namaFile}"`);
+
+  await hasil.workbook.xlsx.write(res);
+  res.end();
+}
+
+/** GET /api/admin/events/:id/export-template - unduh template import */
+async function exportEventExcelTemplate(req, res) {
+  const hasil = await buatWorkbookAtletEventTemplate(req.params.id);
+  if (!hasil) return res.status(404).json({ message: 'Event tidak ditemukan.' });
+
+  const namaFile = `template-import-${hasil.namaEvent.replace(/\s+/g, '-').toLowerCase()}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${namaFile}"`);
+
+  await hasil.workbook.xlsx.write(res);
+  res.end();
+}
+
+// ---------- MASTER DATA (read-only untuk versi ini) ----------
+
+async function listKategoriUsia(req, res) {
+  const { rows } = await pool.query('SELECT * FROM kategori_usia ORDER BY urutan ASC');
+  res.json({ kategoriUsia: rows });
+}
+
+async function listKategoriJurus(req, res) {
+  const { rows } = await pool.query('SELECT id, nama, urutan, biaya FROM kategori_jurus ORDER BY urutan ASC');
+  res.json({ kategoriJurus: rows });
+}
+
+async function listKelasTanding(req, res) {
+  const { kategori_usia_id, gender } = req.query;
+  const kondisi = [];
+  const params = [];
+  if (kategori_usia_id) {
+    params.push(kategori_usia_id);
+    kondisi.push(`kategori_usia_id = $${params.length}`);
+  }
+  if (gender) {
+    params.push(gender);
+    kondisi.push(`gender = $${params.length}`);
+  }
+  const where = kondisi.length ? `WHERE ${kondisi.join(' AND ')}` : '';
+  const { rows } = await pool.query(
+    `SELECT id, kategori_usia_id, gender, kode_kelas, urutan, bb_min, bb_max, biaya
+     FROM kelas_tanding ${where}
+     ORDER BY kategori_usia_id, gender, urutan ASC`,
+    params
+  );
+  res.json({ kelasTanding: rows });
+}
+// ========== CRUD KONTINGEN (ADMIN) ==========
+
+/** GET /api/admin/kontingen - daftar semua kontingen */
+async function listAllKontingen(req, res) {
+  const { rows } = await pool.query(
+    `SELECT k.*, u.email AS user_email, u.nama AS user_nama
+     FROM kontingen k
+     JOIN users u ON u.id = k.user_id
+     ORDER BY k.nama_kontingen ASC`
+  );
+  res.json({ kontingen: rows });
+}
+
+/** PUT /api/admin/kontingen/:id - update kontingen oleh admin */
+/** PUT /api/admin/kontingen/:id - update kontingen oleh admin (termasuk ganti email pemilik) */
+async function updateKontingen(req, res) {
+  const { nama_kontingen, no_telp, alamat, email } = req.body;
+  const kontingenId = req.params.id;
+
+  // Ambil data kontingen saat ini
+  const current = await pool.query('SELECT * FROM kontingen WHERE id = $1', [kontingenId]);
+  if (current.rows.length === 0) {
+    return res.status(404).json({ message: 'Kontingen tidak ditemukan.' });
+  }
+
+  let newUserId = current.rows[0].user_id; // default tetap user lama
+
+  // Jika admin mengirim email baru
+  if (email) {
+    // Cari user berdasarkan email
+    const userCheck = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+    if (userCheck.rows.length === 0) {
+      return res.status(400).json({ message: 'Email tidak terdaftar. Pastikan user sudah login Google terlebih dahulu.' });
+    }
+
+    const candidateUserId = userCheck.rows[0].id;
+
+    // Jika email berbeda dengan pemilik saat ini, cek apakah user baru sudah punya kontingen lain
+    if (candidateUserId !== current.rows[0].user_id) {
+      const existing = await pool.query(
+        'SELECT id FROM kontingen WHERE user_id = $1 AND id <> $2',
+        [candidateUserId, kontingenId]
+      );
+      if (existing.rows.length > 0) {
+        return res.status(409).json({ message: 'User ini sudah memiliki kontingen lain.' });
+      }
+    }
+
+    newUserId = candidateUserId;
+  }
+
+  // Update data kontingen
+  const { rows } = await pool.query(
+    `UPDATE kontingen SET
+       user_id = $1,
+       nama_kontingen = COALESCE($2, nama_kontingen),
+       no_telp = COALESCE($3, no_telp),
+       alamat = COALESCE($4, alamat)
+     WHERE id = $5 RETURNING *`,
+    [newUserId, nama_kontingen, no_telp, alamat, kontingenId]
+  );
+
+  // Ambil email user untuk response (opsional, agar frontend bisa langsung pakai)
+  const userRes = await pool.query('SELECT email FROM users WHERE id = $1', [newUserId]);
+  const kontingen = rows[0];
+  kontingen.user_email = userRes.rows[0]?.email || '';
+
+  res.json({ kontingen });
+}
+
+/** DELETE /api/admin/kontingen/:id - hapus kontingen (hanya jika belum terdaftar event) */
+async function deleteKontingen(req, res) {
+  // Cek apakah kontingen terdaftar di event
+  const cek = await pool.query('SELECT 1 FROM event_kontingen WHERE kontingen_id = $1 LIMIT 1', [req.params.id]);
+  if (cek.rows.length > 0) {
+    return res.status(409).json({ message: 'Kontingen tidak bisa dihapus karena sudah terdaftar di event.' });
+  }
+  await pool.query('DELETE FROM kontingen WHERE id = $1', [req.params.id]);
+  res.status(204).send();
+}
+
+/** POST /api/admin/kontingen - admin tambah kontingen (perlu user_id) */
+async function createKontingen(req, res) {
+  const { user_id, nama_kontingen, no_telp, alamat } = req.body;
+  if (!user_id) return res.status(400).json({ message: 'user_id wajib diisi.' });
+  if (!nama_kontingen || !no_telp || !alamat) {
+    return res.status(400).json({ message: 'Nama kontingen, no telepon, dan alamat wajib diisi.' });
+  }
+
+  // Pastikan user_id valid (ada di tabel users)
+  const userCheck = await pool.query('SELECT id FROM users WHERE id = $1', [user_id]);
+  if (userCheck.rows.length === 0) {
+    return res.status(400).json({ message: 'User tidak ditemukan.' });
+  }
+
+  // Cek duplikat kontingen untuk user ini
+  const existing = await pool.query('SELECT id FROM kontingen WHERE user_id = $1', [user_id]);
+  if (existing.rows.length > 0) {
+    return res.status(409).json({ message: 'User ini sudah memiliki kontingen.' });
+  }
+
+  const { rows } = await pool.query(
+    'INSERT INTO kontingen (user_id, nama_kontingen, no_telp, alamat) VALUES ($1,$2,$3,$4) RETURNING *',
+    [user_id, nama_kontingen, no_telp, alamat]
+  );
+  res.status(201).json({ kontingen: rows[0] });
+}
+
+// ========== CRUD ATLET (ADMIN) ==========
+
+/** POST /api/admin/atlet - admin tambah atlet (perlu event_kontingen_id) */
+async function createAtlet(req, res) {
+  const {
+    event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
+    tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus,
+    kategori_usia_id, kelas_tanding_id, kategori_jurus_id
+  } = req.body;
+
+  if (!event_kontingen_id) return res.status(400).json({ message: 'event_kontingen_id wajib.' });
+
+  const { rows } = await pool.query(
+    `INSERT INTO atlet (
+       event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
+       tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus,
+       kategori_usia_id, kelas_tanding_id, kategori_jurus_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+    [event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
+     tinggi_badan, berat_badan, no_telp || null, email || null, daftar, jenis_tanding_jurus,
+     kategori_usia_id || null, kelas_tanding_id || null, kategori_jurus_id || null]
+  );
+  res.status(201).json({ atlet: rows[0] });
+}
+
+/** PUT /api/admin/atlet/:id - update atlet oleh admin */
+async function updateAtlet(req, res) {
+  const { nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus, kategori_usia_id, kelas_tanding_id, kategori_jurus_id } = req.body;
+  const { rows } = await pool.query(
+    `UPDATE atlet SET
+       nama_lengkap = COALESCE($1, nama_lengkap),
+       nik = COALESCE($2, nik),
+       jenis_kelamin = COALESCE($3, jenis_kelamin),
+       tempat_lahir = COALESCE($4, tempat_lahir),
+       tanggal_lahir = COALESCE($5, tanggal_lahir),
+       tinggi_badan = COALESCE($6, tinggi_badan),
+       berat_badan = COALESCE($7, berat_badan),
+       no_telp = COALESCE($8, no_telp),
+       email = COALESCE($9, email),
+       daftar = COALESCE($10, daftar),
+       jenis_tanding_jurus = COALESCE($11, jenis_tanding_jurus),
+       kategori_usia_id = COALESCE($12, kategori_usia_id),
+       kelas_tanding_id = COALESCE($13, kelas_tanding_id),
+       kategori_jurus_id = COALESCE($14, kategori_jurus_id)
+     WHERE id = $15 RETURNING *`,
+    [nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus, kategori_usia_id, kelas_tanding_id, kategori_jurus_id, req.params.id]
+  );
+  if (rows.length === 0) return res.status(404).json({ message: 'Atlet tidak ditemukan.' });
+  res.json({ atlet: rows[0] });
+}
+
+/** DELETE /api/admin/atlet/:id - hapus atlet oleh admin */
+async function deleteAtlet(req, res) {
+  const del = await pool.query('DELETE FROM atlet WHERE id = $1 RETURNING id', [req.params.id]);
+  if (del.rows.length === 0) return res.status(404).json({ message: 'Atlet tidak ditemukan.' });
+  res.status(204).send();
+}
+
+// ========== CRUD OFFICIAL (ADMIN) ==========
+
+/** POST /api/admin/official - admin tambah official */
+async function createOfficial(req, res) {
+  const { event_kontingen_id, nama_lengkap, jenis_kelamin, jabatan } = req.body;
+  if (!event_kontingen_id) return res.status(400).json({ message: 'event_kontingen_id wajib.' });
+  const foto = req.file ? '/uploads/official/' + req.file.filename : null;
+  const { rows } = await pool.query(
+    'INSERT INTO official (event_kontingen_id, nama_lengkap, jenis_kelamin, jabatan, foto) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+    [event_kontingen_id, nama_lengkap, jenis_kelamin, jabatan, foto]
+  );
+  res.status(201).json({ official: rows[0] });
+}
+
+/** PUT /api/admin/official/:id - update official oleh admin */
+async function updateOfficial(req, res) {
+  const { nama_lengkap, jenis_kelamin, jabatan } = req.body;
+  const foto = req.file ? '/uploads/official/' + req.file.filename : null;
+  const { rows } = await pool.query(
+    `UPDATE official SET
+       nama_lengkap = COALESCE($1, nama_lengkap),
+       jenis_kelamin = COALESCE($2, jenis_kelamin),
+       jabatan = COALESCE($3, jabatan),
+       foto = COALESCE($4, foto)
+     WHERE id = $5 RETURNING *`,
+    [nama_lengkap, jenis_kelamin, jabatan, foto, req.params.id]
+  );
+  if (rows.length === 0) return res.status(404).json({ message: 'Official tidak ditemukan.' });
+  res.json({ official: rows[0] });
+}
+
+/** DELETE /api/admin/official/:id - hapus official */
+async function deleteOfficial(req, res) {
+  const del = await pool.query('DELETE FROM official WHERE id = $1 RETURNING id', [req.params.id]);
+  if (del.rows.length === 0) return res.status(404).json({ message: 'Official tidak ditemukan.' });
+  res.status(204).send();
+}
+
+// Total count
+async function totalAtlet(req, res) {
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS total FROM atlet');
+  res.json({ total: rows[0].total });
+}
+async function totalOfficial(req, res) {
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS total FROM official');
+  res.json({ total: rows[0].total });
+}
+
+// List all official (dengan filter opsional)
+async function listAllOfficial(req, res) {
+  const { event_id, kontingen_id } = req.query;
+  let query = `
+    SELECT o.*, k.nama_kontingen, e.nama AS event_nama
+    FROM official o
+    JOIN event_kontingen ek ON ek.id = o.event_kontingen_id
+    JOIN kontingen k ON k.id = ek.kontingen_id
+    JOIN events e ON e.id = ek.event_id
+  `;
+  const params = [];
+  const conditions = [];
+  if (event_id) { params.push(event_id); conditions.push(`ek.event_id = $${params.length}`); }
+  if (kontingen_id) { params.push(kontingen_id); conditions.push(`ek.id = $${params.length}`); }
+  if (conditions.length) query += ' WHERE ' + conditions.join(' AND ');
+  query += ' ORDER BY e.nama, k.nama_kontingen, o.nama_lengkap';
+  const { rows } = await pool.query(query, params);
+  res.json({ official: rows });
+}
+
+const asyncHandler = require('../middleware/asyncHandler');
+module.exports = {
+  // ====== EVENT ======
+  listKontingenPerEvent: asyncHandler(listKontingenPerEvent),
+  detailEventKontingen: asyncHandler(detailEventKontingen),
+  exportEventExcel: asyncHandler(exportEventExcel),
+  setNomorPertandingan: asyncHandler(setNomorPertandingan),
+  verifikasiAtlet: asyncHandler(verifikasiAtlet),
+
+  // ====== MASTER DATA ======
+  listKategoriUsia: asyncHandler(listKategoriUsia),
+  listKategoriJurus: asyncHandler(listKategoriJurus),
+  listKelasTanding: asyncHandler(listKelasTanding),
+
+  // ====== CRUD KONTINGEN (ADMIN) ======
+  listAllKontingen: asyncHandler(listAllKontingen),
+  createKontingen: asyncHandler(createKontingen),
+  updateKontingen: asyncHandler(updateKontingen),
+  deleteKontingen: asyncHandler(deleteKontingen),
+
+  // ====== CRUD ATLET (ADMIN) ======
+  createAtlet: asyncHandler(createAtlet),
+  updateAtlet: asyncHandler(updateAtlet),
+  deleteAtlet: asyncHandler(deleteAtlet),
+
+  // ====== CRUD OFFICIAL (ADMIN) ======
+  createOfficial: asyncHandler(createOfficial),
+  updateOfficial: asyncHandler(updateOfficial),
+  deleteOfficial: asyncHandler(deleteOfficial),
+
+  exportEventExcelTemplate: asyncHandler(exportEventExcelTemplate),
+  totalAtlet: asyncHandler(totalAtlet),
+  totalOfficial: asyncHandler(totalOfficial),
+  listAllOfficial: asyncHandler(listAllOfficial),
+};
