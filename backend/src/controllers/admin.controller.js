@@ -11,7 +11,13 @@ async function listKontingenPerEvent(req, res) {
             p.status AS status_pembayaran, p.jumlah_tagihan
      FROM event_kontingen ek
      JOIN kontingen k ON k.id = ek.kontingen_id
-     LEFT JOIN pembayaran p ON p.event_kontingen_id = ek.id
+     LEFT JOIN LATERAL (
+       SELECT status, jumlah_tagihan
+       FROM pembayaran
+       WHERE event_kontingen_id = ek.id
+       ORDER BY created_at DESC
+       LIMIT 1
+     ) p ON true
      WHERE ek.event_id = $1
      ORDER BY k.nama_kontingen ASC`,
     [req.params.eventId]
@@ -42,14 +48,22 @@ async function detailEventKontingen(req, res) {
      WHERE a.event_kontingen_id = $1 ORDER BY a.created_at ASC`,
     [id]
   );
-  const officialRes = await pool.query('SELECT * FROM official WHERE event_kontingen_id = $1', [id]);
-  const pembayaranRes = await pool.query('SELECT * FROM pembayaran WHERE event_kontingen_id = $1', [id]);
 
-  res.json({
+  const officialRes = await pool.query(
+    'SELECT * FROM official WHERE event_kontingen_id = $1',
+    [id]
+  );
+
+  const pembayaranRes = await pool.query(
+    'SELECT * FROM pembayaran WHERE event_kontingen_id = $1 ORDER BY created_at DESC LIMIT 1',
+    [id]
+  );
+
+  return res.json({
     eventKontingen: ekRes.rows[0],
     atlet: atletRes.rows,
     official: officialRes.rows,
-    pembayaran: pembayaranRes.rows[0] || null,
+    pembayaran: pembayaranRes.rows[0] || null
   });
 }
 

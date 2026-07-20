@@ -41,11 +41,27 @@ async function daftarEvent(req, res) {
 }
 async function listEventSaya(req, res) {
   const { rows } = await pool.query(
-    "SELECT ek.id, ek.status, ek.created_at, e.id AS event_id, e.nama AS event_nama, e.slug, e.tanggal_mulai, e.tanggal_selesai, (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id) AS jumlah_atlet, (SELECT COUNT(*) FROM official o WHERE o.event_kontingen_id = ek.id) AS jumlah_official, p.status AS status_pembayaran, p.jumlah_tagihan FROM event_kontingen ek JOIN events e ON e.id = ek.event_id JOIN kontingen k ON k.id = ek.kontingen_id LEFT JOIN pembayaran p ON p.event_kontingen_id = ek.id WHERE k.user_id = $1 ORDER BY ek.created_at DESC",
+    `SELECT ek.id, ek.status, ek.created_at, e.id AS event_id, e.nama AS event_nama, e.slug, e.tanggal_mulai, e.tanggal_selesai,
+       (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id) AS jumlah_atlet,
+       (SELECT COUNT(*) FROM official o WHERE o.event_kontingen_id = ek.id) AS jumlah_official,
+       p.status AS status_pembayaran, p.jumlah_tagihan
+     FROM event_kontingen ek
+     JOIN events e ON e.id = ek.event_id
+     JOIN kontingen k ON k.id = ek.kontingen_id
+     LEFT JOIN LATERAL (
+       SELECT status, jumlah_tagihan
+       FROM pembayaran
+       WHERE event_kontingen_id = ek.id
+       ORDER BY created_at DESC
+       LIMIT 1
+     ) p ON true
+     WHERE k.user_id = $1
+     ORDER BY ek.created_at DESC`,
     [req.user.id]
   );
   res.json({ eventKontingen: rows });
 }
+
 const asyncHandler = require('../middleware/asyncHandler');
 module.exports = {
   getMilikSaya: asyncHandler(getMilikSaya),

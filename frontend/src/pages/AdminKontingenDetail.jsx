@@ -221,78 +221,96 @@ export default function AdminKontingenDetail() {
           </div>
 
           <div className="space-y-3">
-            {atlet.map((a) => (
-              <div key={a.id} className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
-                <div className="flex flex-col lg:flex-row lg:justify-between lg:items-start gap-4">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-white">{a.nama_lengkap}</span>
-                      <span className={`badge ${badgeKelas(a.status_verifikasi)}`}>{a.status_verifikasi}</span>
-                      {a.nomor_pertandingan && (
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-yosilat-gold bg-yosilat-gold/10 px-2 py-1 rounded-full">
-                          <Hash size={11} /> {a.nomor_pertandingan}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-white/45 mt-2 font-mono flex flex-wrap gap-x-3 gap-y-1">
-                      <span>{a.jenis_kelamin} · {a.jenis_tanding_jurus}</span>
-                      {a.kategori_usia_nama && <span>Usia: {a.kategori_usia_nama}</span>}
-                      {a.kode_kelas && <span>Kelas: {a.kode_kelas}</span>}
-                      {a.kategori_jurus_nama && <span>Jurus: {a.kategori_jurus_nama}</span>}
-                    </div>
-                    <div className="flex flex-wrap gap-2 mt-3">
-                      <FileChip label="Pas Foto" url={a.pas_foto} />
-                      <FileChip label="Kartu Keluarga" url={a.kartu_keluarga} />
-                      <FileChip label="KTP" url={a.ktp} />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 shrink-0">
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="No. tanding"
-                        className="text-xs px-3 py-2 rounded-lg bg-yosilat-black border border-yosilat-garis text-white placeholder-white/30 w-24 focus:outline-none focus:border-yosilat-gold"
-                        value={nomorInput[a.id] ?? ''}
-                        onChange={(e) => setNomorInput({ ...nomorInput, [a.id]: e.target.value })}
-                      />
-                      <button
-                        onClick={() => handleSetNomor(a.id)}
-                        className="text-xs px-3 py-2 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-400/30 font-bold hover:bg-blue-500/25 transition-colors whitespace-nowrap"
-                      >
-                        Set Nomor
-                      </button>
-                    </div>
-                    <div className="flex gap-2">
-                      <select
-                        value={atletVerif[a.id]?.status_verifikasi || a.status_verifikasi}
-                        onChange={(e) => setAtletVerif({ ...atletVerif, [a.id]: { ...atletVerif[a.id], status_verifikasi: e.target.value } })}
-                        className="text-xs px-3 py-2 rounded-lg bg-yosilat-black border border-yosilat-garis text-white focus:outline-none focus:border-yosilat-gold"
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="valid">Valid</option>
-                        <option value="ditolak">Tolak</option>
-                      </select>
-                      <input
-                        type="text"
-                        placeholder="Catatan"
-                        className="text-xs px-3 py-2 rounded-lg bg-yosilat-black border border-yosilat-garis text-white placeholder-white/30 w-24 focus:outline-none focus:border-yosilat-gold"
-                        value={atletVerif[a.id]?.catatan_verifikasi || ''}
-                        onChange={(e) => setAtletVerif({ ...atletVerif, [a.id]: { ...atletVerif[a.id], catatan_verifikasi: e.target.value } })}
-                      />
-                      <button
-                        onClick={() => handleVerifikasiAtlet(a.id)}
-                        className="btn btn-emas btn-kecil whitespace-nowrap"
-                      >
-                        Verifikasi
-                      </button>
-                    </div>
-                  </div>
-                </div>
+          {Object.values(
+            atlet.reduce((acc, a) => {
+              const key = `${a.nik}-${a.nama_lengkap}`;
+              if (!acc[key]) acc[key] = { nama_lengkap: a.nama_lengkap, jenis_kelamin: a.jenis_kelamin, kategori_usia_nama: a.kategori_usia_nama, pas_foto: a.pas_foto, kartu_keluarga: a.kartu_keluarga, ktp: a.ktp, rows: [a] };
+              else acc[key].rows.push(a);
+              return acc;
+            }, {})
+          ).map((grup) => (
+            <div key={grup.rows.map((r) => r.id).join('-')} className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+              <div className="flex items-center gap-2 flex-wrap mb-1">
+                <span className="font-bold text-white">{grup.nama_lengkap}</span>
+                <span className="font-mono text-[11px] text-white/40">
+                  {grup.jenis_kelamin} · {grup.rows.length > 1 ? 'TANDING + JURUS' : grup.rows[0].jenis_tanding_jurus}
+                </span>
               </div>
-            ))}
-            {atlet.length === 0 && <p className="text-white/35 text-sm">Belum ada atlet.</p>}
-          </div>
+              {grup.kategori_usia_nama && (
+                <p className="text-xs text-white/40 font-mono mb-3">Usia: {grup.kategori_usia_nama}</p>
+              )}
+
+              <div className="flex flex-wrap gap-2 mb-4">
+                <FileChip label="Pas Foto" url={grup.pas_foto} />
+                <FileChip label="Kartu Keluarga" url={grup.kartu_keluarga} />
+                <FileChip label="KTP" url={grup.ktp} />
+              </div>
+
+              <div className="space-y-3">
+                {grup.rows.map((a) => (
+                  <div key={a.id} className="bg-yosilat-black/40 border border-yosilat-garis rounded-lg p-3">
+                    <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-[11px] uppercase text-yosilat-gold/80 font-bold">{a.jenis_tanding_jurus}</span>
+                        <span className={`badge ${badgeKelas(a.status_verifikasi)}`}>{a.status_verifikasi}</span>
+                        {a.nomor_pertandingan && (
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-yosilat-gold bg-yosilat-gold/10 px-2 py-1 rounded-full">
+                            <Hash size={11} /> {a.nomor_pertandingan}
+                          </span>
+                        )}
+                        {a.kode_kelas && <span className="text-xs text-white/45 font-mono">Kelas: {a.kode_kelas}</span>}
+                        {a.kategori_jurus_nama && <span className="text-xs text-white/45 font-mono">Jurus: {a.kategori_jurus_nama}</span>}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 shrink-0">
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="No. tanding"
+                            className="text-xs px-3 py-2 rounded-lg bg-yosilat-black border border-yosilat-garis text-white placeholder-white/30 w-24 focus:outline-none focus:border-yosilat-gold"
+                            value={nomorInput[a.id] ?? ''}
+                            onChange={(e) => setNomorInput({ ...nomorInput, [a.id]: e.target.value })}
+                          />
+                          <button
+                            onClick={() => handleSetNomor(a.id)}
+                            className="text-xs px-3 py-2 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-400/30 font-bold hover:bg-blue-500/25 transition-colors whitespace-nowrap"
+                          >
+                            Set Nomor
+                          </button>
+                        </div>
+                        <div className="flex gap-2">
+                          <select
+                            value={atletVerif[a.id]?.status_verifikasi || a.status_verifikasi}
+                            onChange={(e) => setAtletVerif({ ...atletVerif, [a.id]: { ...atletVerif[a.id], status_verifikasi: e.target.value } })}
+                            className="text-xs px-3 py-2 rounded-lg bg-yosilat-black border border-yosilat-garis text-white focus:outline-none focus:border-yosilat-gold"
+                          >
+                            <option value="pending">Pending</option>
+                            <option value="valid">Valid</option>
+                            <option value="ditolak">Tolak</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="Catatan"
+                            className="text-xs px-3 py-2 rounded-lg bg-yosilat-black border border-yosilat-garis text-white placeholder-white/30 w-24 focus:outline-none focus:border-yosilat-gold"
+                            value={atletVerif[a.id]?.catatan_verifikasi || ''}
+                            onChange={(e) => setAtletVerif({ ...atletVerif, [a.id]: { ...atletVerif[a.id], catatan_verifikasi: e.target.value } })}
+                          />
+                          <button
+                            onClick={() => handleVerifikasiAtlet(a.id)}
+                            className="btn btn-emas btn-kecil whitespace-nowrap"
+                          >
+                            Verifikasi
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+          {atlet.length === 0 && <p className="text-white/35 text-sm">Belum ada atlet.</p>}
+        </div>
         </div>
 
         {/* Official */}

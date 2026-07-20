@@ -17,7 +17,6 @@ async function list(req, res) {
 async function create(req, res) {
   const ek = await getOwnedEventKontingen(req.user.id, req.params.ekId);
   if (!ek) return res.status(404).json({ message: 'Data tidak ditemukan.' });
-  if (!(await bisaUbahData(ek.id))) return res.status(409).json({ message: 'Data atlet terkunci karena bukti transfer sudah diunggah.' });
 
   const { nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus, kategori_jurus_id } = req.body;
   if (!['PUTRA','PUTRI'].includes(jenis_kelamin)) return res.status(400).json({ message: 'Jenis kelamin tidak valid.' });
@@ -52,7 +51,7 @@ async function create(req, res) {
 async function remove(req, res) {
   const ek = await getOwnedEventKontingen(req.user.id, req.params.ekId);
   if (!ek) return res.status(404).json({ message: 'Data tidak ditemukan.' });
-  if (!(await bisaUbahData(ek.id))) return res.status(409).json({ message: 'Tidak bisa hapus, pembayaran terkunci.' });
+  if (!(await bisaUbahData(req.params.atletId))) return res.status(409).json({ message: 'Atlet ini sudah termasuk pembayaran yang terverifikasi, tidak bisa dihapus.' });
   const del = await pool.query('DELETE FROM atlet WHERE id = $1 AND event_kontingen_id = $2 RETURNING id', [req.params.atletId, ek.id]);
   if (del.rows.length === 0) return res.status(404).json({ message: 'Atlet tidak ditemukan.' });
   await hitungUlangTagihan(ek.id);
