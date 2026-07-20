@@ -321,7 +321,7 @@ function EventsTab({ navigate }) {
 
       {/* Modal Form */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/70 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
           <div className="kartu p-6 sm:p-8 w-full max-w-lg shadow-kuat">
             <h2 className="font-display uppercase text-xl text-yosilat-gold mb-6 tracking-wide">
               {editingId ? 'Edit Event' : 'Tambah Event'}
