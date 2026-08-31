@@ -1,5 +1,6 @@
 ﻿const pool = require('../config/db');
 const { buatWorkbookAtletEvent, buatWorkbookAtletEventTemplate } = require('../services/export.service');
+const { hitungUlangTagihan } = require('../services/billing.service');
 
 /** GET /api/admin/events/:eventId/kontingen - daftar kontingen peserta sebuah event */
 async function listKontingenPerEvent(req, res) {
@@ -153,6 +154,825 @@ async function listKelasTanding(req, res) {
   );
   res.json({ kelasTanding: rows });
 }
+
+// ========== MASTER JURUS PER EVENT ==========
+
+async function hitungUlangSemuaTagihanEvent(eventId) {
+  const { rows } = await pool.query(
+    'SELECT id FROM event_kontingen WHERE event_id = $1',
+    [eventId]
+  );
+
+  for (const row of rows) {
+    await hitungUlangTagihan(row.id);
+  }
+}
+
+async function listKategoriJurusPerEvent(req, res) {
+  const { eventId } = req.params;
+
+  const eventRes = await pool.query(
+    'SELECT id, nama, biaya_jurus FROM events WHERE id = $1',
+    [eventId]
+  );
+
+  if (eventRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Event tidak ditemukan.',
+    });
+  }
+
+  const { rows } = await pool.query(
+    `SELECT
+       $1::uuid AS event_id,
+       kj.id,
+       kj.nama,
+       kj.urutan,
+       kj.biaya AS biaya_master,
+       ehj.biaya AS biaya_event,
+       COALESCE(
+         ehj.biaya,
+         $2::numeric,
+         0
+       ) AS biaya_efektif,
+       CASE
+         WHEN ehj.id IS NULL
+           THEN 'default_event'
+         ELSE 'khusus_event'
+       END AS sumber_biaya
+     FROM kategori_jurus kj
+     LEFT JOIN event_harga_jurus ehj
+       ON ehj.event_id = $1
+      AND ehj.kategori_jurus_id = kj.id
+     ORDER BY
+       kj.urutan ASC,
+       kj.id ASC`,
+    [
+      eventId,
+      eventRes.rows[0].biaya_jurus,
+    ]
+  );
+
+  return res.json({
+    event: eventRes.rows[0],
+    kategoriJurus: rows,
+  });
+}
+
+async function updateKategoriJurus(req, res) {
+  const id = Number(req.params.id);
+
+  if (
+    !Number.isInteger(id) ||
+    id <= 0
+  ) {
+    return res.status(400).json({
+      message: 'ID kategori jurus tidak valid.',
+    });
+  }
+
+  const currentRes = await pool.query(
+    `SELECT
+       id,
+       nama,
+       urutan,
+       biaya
+     FROM kategori_jurus
+     WHERE id = $1`,
+    [id]
+  );
+
+  if (currentRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Kategori jurus tidak ditemukan.',
+    });
+  }
+
+  const current = currentRes.rows[0];
+
+  const nama =
+    req.body.nama !== undefined
+      ? String(req.body.nama).trim()
+      : current.nama;
+
+  const urutan =
+    req.body.urutan !== undefined
+      ? Number(req.body.urutan)
+      : Number(current.urutan);
+
+  if (!nama) {
+    return res.status(400).json({
+      message: 'Nama kategori jurus wajib diisi.',
+    });
+  }
+
+  if (
+    !Number.isInteger(urutan) ||
+    urutan <= 0
+  ) {
+    return res.status(400).json({
+      message:
+        'Urutan harus berupa angka bulat lebih dari 0.',
+    });
+  }
+
+  const duplikat = await pool.query(
+    `SELECT id
+     FROM kategori_jurus
+     WHERE LOWER(nama) = LOWER($1)
+       AND id <> $2
+     LIMIT 1`,
+    [
+      nama,
+      id,
+    ]
+  );
+
+  if (duplikat.rows.length > 0) {
+    return res.status(409).json({
+      message:
+        'Nama kategori jurus sudah digunakan.',
+    });
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE kategori_jurus
+     SET
+       nama = $1,
+       urutan = $2
+     WHERE id = $3
+     RETURNING
+       id,
+       nama,
+       urutan,
+       biaya`,
+    [
+      nama,
+      urutan,
+      id,
+    ]
+  );
+
+  return res.json({
+    kategoriJurus: rows[0],
+  });
+}
+
+async function setHargaKategoriJurusEvent(req, res) {
+  const { eventId } = req.params;
+
+  const kategoriJurusId =
+    Number(req.params.id);
+
+  const biayaRaw =
+    req.body.biaya;
+
+  if (
+    !Number.isInteger(kategoriJurusId) ||
+    kategoriJurusId <= 0
+  ) {
+    return res.status(400).json({
+      message:
+        'ID kategori jurus tidak valid.',
+    });
+  }
+
+  if (
+    biayaRaw === undefined ||
+    biayaRaw === null ||
+    String(biayaRaw).trim() === ''
+  ) {
+    return res.status(400).json({
+      message: 'Biaya wajib diisi.',
+    });
+  }
+
+  const biaya = Number(biayaRaw);
+
+  if (
+    !Number.isFinite(biaya) ||
+    biaya < 0
+  ) {
+    return res.status(400).json({
+      message:
+        'Biaya harus berupa angka 0 atau lebih.',
+    });
+  }
+
+  const eventRes = await pool.query(
+    'SELECT id FROM events WHERE id = $1',
+    [eventId]
+  );
+
+  if (eventRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Event tidak ditemukan.',
+    });
+  }
+
+  const masterRes = await pool.query(
+    `SELECT id
+     FROM kategori_jurus
+     WHERE id = $1`,
+    [kategoriJurusId]
+  );
+
+  if (masterRes.rows.length === 0) {
+    return res.status(404).json({
+      message:
+        'Kategori jurus tidak ditemukan.',
+    });
+  }
+
+  const { rows } = await pool.query(
+    `INSERT INTO event_harga_jurus (
+       event_id,
+       kategori_jurus_id,
+       biaya
+     )
+     VALUES ($1, $2, $3)
+
+     ON CONFLICT (
+       event_id,
+       kategori_jurus_id
+     )
+
+     DO UPDATE SET
+       biaya = EXCLUDED.biaya
+
+     RETURNING
+       id,
+       event_id,
+       kategori_jurus_id,
+       biaya,
+       created_at,
+       updated_at`,
+    [
+      eventId,
+      kategoriJurusId,
+      biaya,
+    ]
+  );
+
+  await hitungUlangSemuaTagihanEvent(
+    eventId
+  );
+
+  return res.json({
+    hargaJurus: rows[0],
+  });
+}
+
+async function hapusHargaKategoriJurusEvent(
+  req,
+  res
+) {
+  const { eventId } = req.params;
+
+  const kategoriJurusId =
+    Number(req.params.id);
+
+  if (
+    !Number.isInteger(kategoriJurusId) ||
+    kategoriJurusId <= 0
+  ) {
+    return res.status(400).json({
+      message:
+        'ID kategori jurus tidak valid.',
+    });
+  }
+
+  const deleted = await pool.query(
+    `DELETE FROM event_harga_jurus
+     WHERE event_id = $1
+       AND kategori_jurus_id = $2
+     RETURNING id`,
+    [
+      eventId,
+      kategoriJurusId,
+    ]
+  );
+
+  if (deleted.rows.length === 0) {
+    return res.status(404).json({
+      message:
+        'Harga khusus jurus untuk event ini tidak ditemukan.',
+    });
+  }
+
+  await hitungUlangSemuaTagihanEvent(
+    eventId
+  );
+
+  return res.json({
+    message:
+      'Harga khusus jurus dihapus. Harga kembali mengikuti default event.',
+  });
+}
+
+// ========== MASTER TANDING PER EVENT ==========
+
+async function listKelasTandingPerEvent(req, res) {
+  const { eventId } = req.params;
+
+  const eventRes = await pool.query(
+    `SELECT
+       id,
+       nama,
+       biaya_tanding
+     FROM events
+     WHERE id = $1`,
+    [eventId]
+  );
+
+  if (eventRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Event tidak ditemukan.',
+    });
+  }
+
+  const { kategori_usia_id, gender } = req.query;
+
+  const kondisi = [];
+  const params = [
+    eventId,
+    eventRes.rows[0].biaya_tanding,
+  ];
+
+  if (kategori_usia_id) {
+    params.push(kategori_usia_id);
+    kondisi.push(
+      `kt.kategori_usia_id = $${params.length}`
+    );
+  }
+
+  if (gender) {
+    const genderUpper =
+      String(gender).trim().toUpperCase();
+
+    if (!['PUTRA', 'PUTRI'].includes(genderUpper)) {
+      return res.status(400).json({
+        message: 'Gender harus PUTRA atau PUTRI.',
+      });
+    }
+
+    params.push(genderUpper);
+    kondisi.push(
+      `kt.gender = $${params.length}`
+    );
+  }
+
+  const where =
+    kondisi.length > 0
+      ? `WHERE ${kondisi.join(' AND ')}`
+      : '';
+
+  const { rows } = await pool.query(
+    `SELECT
+       $1::uuid AS event_id,
+       kt.id,
+       kt.kategori_usia_id,
+       ku.nama AS kategori_usia_nama,
+       kt.gender,
+       kt.kode_kelas,
+       kt.urutan,
+       kt.bb_min,
+       kt.bb_max,
+       kt.biaya AS biaya_master,
+       eht.biaya AS biaya_event,
+
+       COALESCE(
+         eht.biaya,
+         $2::numeric,
+         0
+       ) AS biaya_efektif,
+
+       CASE
+         WHEN eht.id IS NULL
+           THEN 'default_event'
+         ELSE 'khusus_event'
+       END AS sumber_biaya
+
+     FROM kelas_tanding kt
+
+     JOIN kategori_usia ku
+       ON ku.id = kt.kategori_usia_id
+
+     LEFT JOIN event_harga_tanding eht
+       ON eht.event_id = $1
+      AND eht.kelas_tanding_id = kt.id
+
+     ${where}
+
+     ORDER BY
+       ku.urutan ASC,
+       kt.gender ASC,
+       kt.urutan ASC,
+       kt.id ASC`,
+    params
+  );
+
+  return res.json({
+    event: eventRes.rows[0],
+    kelasTanding: rows,
+  });
+}
+
+async function updateKelasTanding(req, res) {
+  const id = Number(req.params.id);
+
+  if (
+    !Number.isInteger(id) ||
+    id <= 0
+  ) {
+    return res.status(400).json({
+      message: 'ID kelas tanding tidak valid.',
+    });
+  }
+
+  const currentRes = await pool.query(
+    `SELECT
+       id,
+       kategori_usia_id,
+       gender,
+       kode_kelas,
+       urutan,
+       bb_min,
+       bb_max,
+       biaya
+     FROM kelas_tanding
+     WHERE id = $1`,
+    [id]
+  );
+
+  if (currentRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Kelas tanding tidak ditemukan.',
+    });
+  }
+
+  const current = currentRes.rows[0];
+
+  const kategoriUsiaId =
+    req.body.kategori_usia_id !== undefined
+      ? Number(req.body.kategori_usia_id)
+      : Number(current.kategori_usia_id);
+
+  const gender =
+    req.body.gender !== undefined
+      ? String(req.body.gender)
+          .trim()
+          .toUpperCase()
+      : current.gender;
+
+  const kodeKelas =
+    req.body.kode_kelas !== undefined
+      ? String(req.body.kode_kelas).trim()
+      : current.kode_kelas;
+
+  const urutan =
+    req.body.urutan !== undefined
+      ? Number(req.body.urutan)
+      : Number(current.urutan);
+
+  const bbMin =
+    req.body.bb_min !== undefined
+      ? Number(req.body.bb_min)
+      : Number(current.bb_min);
+
+  const bbMax =
+    req.body.bb_max !== undefined
+      ? Number(req.body.bb_max)
+      : Number(current.bb_max);
+
+  if (
+    !Number.isInteger(kategoriUsiaId) ||
+    kategoriUsiaId <= 0
+  ) {
+    return res.status(400).json({
+      message: 'Kategori usia tidak valid.',
+    });
+  }
+
+  if (!['PUTRA', 'PUTRI'].includes(gender)) {
+    return res.status(400).json({
+      message: 'Gender harus PUTRA atau PUTRI.',
+    });
+  }
+
+  if (!kodeKelas) {
+    return res.status(400).json({
+      message: 'Kode kelas wajib diisi.',
+    });
+  }
+
+  if (
+    !Number.isInteger(urutan) ||
+    urutan <= 0
+  ) {
+    return res.status(400).json({
+      message:
+        'Urutan harus berupa angka bulat lebih dari 0.',
+    });
+  }
+
+  if (
+    !Number.isFinite(bbMin) ||
+    !Number.isFinite(bbMax) ||
+    bbMin < 0 ||
+    bbMax <= bbMin
+  ) {
+    return res.status(400).json({
+      message:
+        'Rentang berat badan tidak valid. BB maksimum harus lebih besar dari BB minimum.',
+    });
+  }
+
+  const kategoriUsiaRes = await pool.query(
+    `SELECT id
+     FROM kategori_usia
+     WHERE id = $1`,
+    [kategoriUsiaId]
+  );
+
+  if (kategoriUsiaRes.rows.length === 0) {
+    return res.status(400).json({
+      message: 'Kategori usia tidak ditemukan.',
+    });
+  }
+
+  // Cegah kode kelas ganda pada kategori usia + gender sama.
+  const duplikatKode = await pool.query(
+    `SELECT id
+     FROM kelas_tanding
+     WHERE kategori_usia_id = $1
+       AND gender = $2
+       AND LOWER(kode_kelas) = LOWER($3)
+       AND id <> $4
+     LIMIT 1`,
+    [
+      kategoriUsiaId,
+      gender,
+      kodeKelas,
+      id,
+    ]
+  );
+
+  if (duplikatKode.rows.length > 0) {
+    return res.status(409).json({
+      message:
+        'Kode kelas sudah digunakan pada kategori usia dan gender tersebut.',
+    });
+  }
+
+  // Cegah rentang BB bertabrakan dengan kelas lain.
+  const overlapRes = await pool.query(
+    `SELECT
+       id,
+       kode_kelas,
+       bb_min,
+       bb_max
+     FROM kelas_tanding
+     WHERE kategori_usia_id = $1
+       AND gender = $2
+       AND id <> $3
+       AND $4 <= bb_max
+       AND $5 >= bb_min
+     ORDER BY urutan ASC
+     LIMIT 1`,
+    [
+      kategoriUsiaId,
+      gender,
+      id,
+      bbMin,
+      bbMax,
+    ]
+  );
+
+  if (overlapRes.rows.length > 0) {
+    const bentrok = overlapRes.rows[0];
+
+    return res.status(409).json({
+      message:
+        `Rentang berat badan bertabrakan dengan kelas ${bentrok.kode_kelas} (${bentrok.bb_min} - ${bentrok.bb_max} kg).`,
+    });
+  }
+
+  // Jika kelas sudah dipakai atlet, jangan sampai edit
+  // membuat data atlet lama menjadi tidak sesuai master baru.
+  const atletTidakSesuai = await pool.query(
+    `SELECT COUNT(*)::int AS total
+     FROM atlet
+     WHERE kelas_tanding_id = $1
+       AND (
+         kategori_usia_id <> $2
+         OR jenis_kelamin <> $3
+         OR berat_badan < $4
+         OR berat_badan > $5
+       )`,
+    [
+      id,
+      kategoriUsiaId,
+      gender,
+      bbMin,
+      bbMax,
+    ]
+  );
+
+  if (
+    Number(atletTidakSesuai.rows[0]?.total || 0) > 0
+  ) {
+    return res.status(409).json({
+      message:
+        'Perubahan tidak dapat disimpan karena ada atlet yang sudah menggunakan kelas ini dan menjadi tidak sesuai dengan kategori usia, gender, atau rentang berat badan baru.',
+    });
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE kelas_tanding
+     SET
+       kategori_usia_id = $1,
+       gender = $2,
+       kode_kelas = $3,
+       urutan = $4,
+       bb_min = $5,
+       bb_max = $6
+     WHERE id = $7
+     RETURNING
+       id,
+       kategori_usia_id,
+       gender,
+       kode_kelas,
+       urutan,
+       bb_min,
+       bb_max,
+       biaya`,
+    [
+      kategoriUsiaId,
+      gender,
+      kodeKelas,
+      urutan,
+      bbMin,
+      bbMax,
+      id,
+    ]
+  );
+
+  return res.json({
+    kelasTanding: rows[0],
+  });
+}
+
+async function setHargaKelasTandingEvent(req, res) {
+  const { eventId } = req.params;
+
+  const kelasTandingId =
+    Number(req.params.id);
+
+  if (
+    !Number.isInteger(kelasTandingId) ||
+    kelasTandingId <= 0
+  ) {
+    return res.status(400).json({
+      message: 'ID kelas tanding tidak valid.',
+    });
+  }
+
+  const biayaRaw = req.body.biaya;
+
+  if (
+    biayaRaw === undefined ||
+    biayaRaw === null ||
+    String(biayaRaw).trim() === ''
+  ) {
+    return res.status(400).json({
+      message: 'Biaya wajib diisi.',
+    });
+  }
+
+  const biaya = Number(biayaRaw);
+
+  if (
+    !Number.isFinite(biaya) ||
+    biaya < 0
+  ) {
+    return res.status(400).json({
+      message:
+        'Biaya harus berupa angka 0 atau lebih.',
+    });
+  }
+
+  const eventRes = await pool.query(
+    `SELECT id
+     FROM events
+     WHERE id = $1`,
+    [eventId]
+  );
+
+  if (eventRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Event tidak ditemukan.',
+    });
+  }
+
+  const masterRes = await pool.query(
+    `SELECT id
+     FROM kelas_tanding
+     WHERE id = $1`,
+    [kelasTandingId]
+  );
+
+  if (masterRes.rows.length === 0) {
+    return res.status(404).json({
+      message: 'Kelas tanding tidak ditemukan.',
+    });
+  }
+
+  const { rows } = await pool.query(
+    `INSERT INTO event_harga_tanding (
+       event_id,
+       kelas_tanding_id,
+       biaya
+     )
+     VALUES ($1, $2, $3)
+
+     ON CONFLICT (
+       event_id,
+       kelas_tanding_id
+     )
+
+     DO UPDATE SET
+       biaya = EXCLUDED.biaya
+
+     RETURNING
+       id,
+       event_id,
+       kelas_tanding_id,
+       biaya,
+       created_at,
+       updated_at`,
+    [
+      eventId,
+      kelasTandingId,
+      biaya,
+    ]
+  );
+
+  await hitungUlangSemuaTagihanEvent(
+    eventId
+  );
+
+  return res.json({
+    hargaTanding: rows[0],
+  });
+}
+
+async function hapusHargaKelasTandingEvent(
+  req,
+  res
+) {
+  const { eventId } = req.params;
+
+  const kelasTandingId =
+    Number(req.params.id);
+
+  if (
+    !Number.isInteger(kelasTandingId) ||
+    kelasTandingId <= 0
+  ) {
+    return res.status(400).json({
+      message: 'ID kelas tanding tidak valid.',
+    });
+  }
+
+  const deleted = await pool.query(
+    `DELETE FROM event_harga_tanding
+     WHERE event_id = $1
+       AND kelas_tanding_id = $2
+     RETURNING id`,
+    [
+      eventId,
+      kelasTandingId,
+    ]
+  );
+
+  if (deleted.rows.length === 0) {
+    return res.status(404).json({
+      message:
+        'Harga khusus tanding untuk event ini tidak ditemukan.',
+    });
+  }
+
+  await hitungUlangSemuaTagihanEvent(
+    eventId
+  );
+
+  return res.json({
+    message:
+      'Harga khusus tanding dihapus. Harga kembali mengikuti default event.',
+  });
+}
+
 // ========== CRUD KONTINGEN (ADMIN) ==========
 
 /** GET /api/admin/kontingen - daftar semua kontingen */
@@ -396,10 +1216,34 @@ module.exports = {
   setNomorPertandingan: asyncHandler(setNomorPertandingan),
   verifikasiAtlet: asyncHandler(verifikasiAtlet),
 
-  // ====== MASTER DATA ======
+   // ====== MASTER DATA ======
   listKategoriUsia: asyncHandler(listKategoriUsia),
   listKategoriJurus: asyncHandler(listKategoriJurus),
   listKelasTanding: asyncHandler(listKelasTanding),
+
+  listKategoriJurusPerEvent:
+    asyncHandler(listKategoriJurusPerEvent),
+
+  updateKategoriJurus:
+    asyncHandler(updateKategoriJurus),
+
+  setHargaKategoriJurusEvent:
+    asyncHandler(setHargaKategoriJurusEvent),
+
+  hapusHargaKategoriJurusEvent:
+    asyncHandler(hapusHargaKategoriJurusEvent),
+  
+  listKelasTandingPerEvent:
+    asyncHandler(listKelasTandingPerEvent),
+
+  updateKelasTanding:
+    asyncHandler(updateKelasTanding),
+
+  setHargaKelasTandingEvent:
+    asyncHandler(setHargaKelasTandingEvent),
+
+  hapusHargaKelasTandingEvent:
+    asyncHandler(hapusHargaKelasTandingEvent),
 
   // ====== CRUD KONTINGEN (ADMIN) ======
   listAllKontingen: asyncHandler(listAllKontingen),

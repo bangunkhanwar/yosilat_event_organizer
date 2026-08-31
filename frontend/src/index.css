@@ -49,4 +49,13 @@
   .field select {
     @apply w-full px-4 py-3.5 border border-yosilat-garis rounded-xl bg-yosilat-surface text-sm text-white focus:outline-none focus:border-yosilat-gold focus:ring-4 focus:ring-yosilat-gold/15;
   }
+  .field input[type='date'] {
+    color-scheme: dark;
+    cursor: pointer;
+  }
+
+  .field input[type='date']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.85;
+  }
 }

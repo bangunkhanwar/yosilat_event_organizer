@@ -30,10 +30,63 @@ router.put('/atlet/:id/verifikasi', adminController.verifikasiAtlet);
 router.get('/pembayaran', pembayaranController.listAdmin);
 router.put('/pembayaran/:id/verifikasi', pembayaranController.verifikasi);
 
-// Master data (read-only untuk versi awal)
-router.get('/master/kategori-usia', adminController.listKategoriUsia);
-router.get('/master/kategori-jurus', adminController.listKategoriJurus);
-router.get('/master/kelas-tanding', adminController.listKelasTanding);
+// Master data lama
+router.get(
+  '/master/kategori-usia',
+  adminController.listKategoriUsia
+);
+
+router.get(
+  '/master/kategori-jurus',
+  adminController.listKategoriJurus
+);
+
+router.get(
+  '/master/kelas-tanding',
+  adminController.listKelasTanding
+);
+
+// Master Jurus per Event
+router.get(
+  '/events/:eventId/master/kategori-jurus',
+  adminController.listKategoriJurusPerEvent
+);
+
+router.put(
+  '/master/kategori-jurus/:id',
+  adminController.updateKategoriJurus
+);
+
+router.put(
+  '/events/:eventId/master/kategori-jurus/:id/harga',
+  adminController.setHargaKategoriJurusEvent
+);
+
+router.delete(
+  '/events/:eventId/master/kategori-jurus/:id/harga',
+  adminController.hapusHargaKategoriJurusEvent
+);
+
+// Master Tanding per Event
+router.get(
+  '/events/:eventId/master/kelas-tanding',
+  adminController.listKelasTandingPerEvent
+);
+
+router.put(
+  '/master/kelas-tanding/:id',
+  adminController.updateKelasTanding
+);
+
+router.put(
+  '/events/:eventId/master/kelas-tanding/:id/harga',
+  adminController.setHargaKelasTandingEvent
+);
+
+router.delete(
+  '/events/:eventId/master/kelas-tanding/:id/harga',
+  adminController.hapusHargaKelasTandingEvent
+);
 
 // CRUD Kontingen
 router.get('/kontingen', adminController.listAllKontingen);

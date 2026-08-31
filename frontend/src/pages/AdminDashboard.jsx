@@ -48,6 +48,7 @@ export default function AdminDashboard() {
     { key: 'kontingen', label: 'Kontingen', icon: ShieldCheck },
     { key: 'atlet', label: 'Atlet', icon: Users },
     { key: 'official', label: 'Official', icon: ShieldCheck },
+    { key: 'master', label: 'Master', icon: Edit3 },
   ];
 
   return (
@@ -146,6 +147,7 @@ export default function AdminDashboard() {
           {activeTab === 'kontingen' && <KontingenTab />}
           {activeTab === 'atlet' && <AtletTab />}
           {activeTab === 'official' && <OfficialTab />}
+          {activeTab === 'master' && <MasterTab />}
         </div>
       </div>
     </div>
@@ -337,11 +339,44 @@ function EventsTab({ navigate }) {
               </div>
               <div className="field">
                 <label>Tanggal Mulai</label>
-                <input type="date" value={form.tanggal_mulai} onChange={(e) => setForm({ ...form, tanggal_mulai: e.target.value })} />
+
+                <input
+                  type="date"
+                  value={form.tanggal_mulai}
+                  max={form.tanggal_selesai || undefined}
+                  onClick={(e) => {
+                    if (typeof e.currentTarget.showPicker === 'function') {
+                      e.currentTarget.showPicker();
+                    }
+                  }}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      tanggal_mulai: e.target.value,
+                    })
+                  }
+                />
               </div>
+
               <div className="field">
                 <label>Tanggal Selesai</label>
-                <input type="date" value={form.tanggal_selesai} onChange={(e) => setForm({ ...form, tanggal_selesai: e.target.value })} />
+
+                <input
+                  type="date"
+                  value={form.tanggal_selesai}
+                  min={form.tanggal_mulai || undefined}
+                  onClick={(e) => {
+                    if (typeof e.currentTarget.showPicker === 'function') {
+                      e.currentTarget.showPicker();
+                    }
+                  }}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      tanggal_selesai: e.target.value,
+                    })
+                  }
+                />
               </div>
               <div className="field">
                 <label>Lokasi</label>
@@ -969,6 +1004,1119 @@ function OfficialTab() {
         </table>
         {officialList.length === 0 && <p className="text-center text-white/35 py-8">Belum ada official.</p>}
       </div>
+    </div>
+  );
+}
+
+// ===================== TAB MASTER =====================
+
+function MasterTab() {
+  const [events, setEvents] = useState([]);
+  const [selectedEventId, setSelectedEventId] = useState('');
+
+  const [masterType, setMasterType] = useState('jurus');
+
+  const [kategoriUsia, setKategoriUsia] = useState([]);
+  const [jurusList, setJurusList] = useState([]);
+  const [tandingList, setTandingList] = useState([]);
+
+  const [loading, setLoading] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [filterKategori, setFilterKategori] = useState('');
+  const [filterGender, setFilterGender] = useState('');
+
+  const [editData, setEditData] = useState(null);
+  const [hargaData, setHargaData] = useState(null);
+
+  const formatRupiah = (value) =>
+    new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(value || 0));
+
+  const selectedEvent =
+    events.find(
+      (event) => event.id === selectedEventId
+    ) || null;
+
+  // =====================================================
+  // LOAD EVENT + KATEGORI USIA
+  // =====================================================
+
+  useEffect(() => {
+    async function fetchInitialData() {
+      try {
+        const [eventRes, usiaRes] =
+          await Promise.all([
+            api.get('/admin/events'),
+            api.get('/admin/master/kategori-usia'),
+          ]);
+
+        const eventList =
+          eventRes.data.events || [];
+
+        setEvents(eventList);
+
+        setKategoriUsia(
+          usiaRes.data.kategoriUsia || []
+        );
+
+        if (eventList.length > 0) {
+          setSelectedEventId((current) =>
+            current || eventList[0].id
+          );
+        }
+      } catch (err) {
+        console.error(err);
+
+        alert(
+          err.response?.data?.message ||
+            'Gagal mengambil data master.'
+        );
+      }
+    }
+
+    fetchInitialData();
+  }, []);
+
+  // =====================================================
+  // LOAD MASTER
+  // =====================================================
+
+  const fetchMaster = async () => {
+    if (!selectedEventId) {
+      setJurusList([]);
+      setTandingList([]);
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      if (masterType === 'jurus') {
+        const res = await api.get(
+          `/admin/events/${selectedEventId}/master/kategori-jurus`
+        );
+
+        setJurusList(
+          res.data.kategoriJurus || []
+        );
+      } else {
+        const res = await api.get(
+          `/admin/events/${selectedEventId}/master/kelas-tanding`
+        );
+
+        setTandingList(
+          res.data.kelasTanding || []
+        );
+      }
+    } catch (err) {
+      console.error(err);
+
+      alert(
+        err.response?.data?.message ||
+          'Gagal mengambil data master.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMaster();
+  }, [selectedEventId, masterType]);
+
+  // =====================================================
+  // EDIT MASTER GLOBAL
+  // =====================================================
+
+  const bukaEditJurus = (item) => {
+    setEditData({
+      type: 'jurus',
+      id: item.id,
+      nama: item.nama,
+      urutan: item.urutan,
+    });
+  };
+
+  const bukaEditTanding = (item) => {
+    setEditData({
+      type: 'tanding',
+      id: item.id,
+      kategori_usia_id:
+        item.kategori_usia_id,
+      gender: item.gender,
+      kode_kelas: item.kode_kelas,
+      urutan: item.urutan,
+      bb_min: item.bb_min,
+      bb_max: item.bb_max,
+    });
+  };
+
+  const simpanMaster = async (e) => {
+    e.preventDefault();
+
+    if (!editData) return;
+
+    try {
+      if (editData.type === 'jurus') {
+        await api.put(
+          `/admin/master/kategori-jurus/${editData.id}`,
+          {
+            nama: editData.nama,
+            urutan: Number(editData.urutan),
+          }
+        );
+      } else {
+        await api.put(
+          `/admin/master/kelas-tanding/${editData.id}`,
+          {
+            kategori_usia_id: Number(
+              editData.kategori_usia_id
+            ),
+            gender: editData.gender,
+            kode_kelas: editData.kode_kelas,
+            urutan: Number(editData.urutan),
+            bb_min: Number(editData.bb_min),
+            bb_max: Number(editData.bb_max),
+          }
+        );
+      }
+
+      setEditData(null);
+
+      await fetchMaster();
+    } catch (err) {
+      alert(
+        err.response?.data?.message ||
+          'Gagal menyimpan master.'
+      );
+    }
+  };
+
+  // =====================================================
+  // HARGA PER EVENT
+  // =====================================================
+
+  const bukaHarga = (type, item) => {
+    setHargaData({
+      type,
+      id: item.id,
+
+      nama:
+        type === 'jurus'
+          ? item.nama
+          : `${item.kategori_usia_nama} - ${item.gender} - ${item.kode_kelas}`,
+
+      biaya: item.biaya_efektif ?? 0,
+
+      punyaHargaKhusus:
+        item.sumber_biaya ===
+        'khusus_event',
+    });
+  };
+
+  const simpanHarga = async (e) => {
+    e.preventDefault();
+
+    if (
+      !hargaData ||
+      !selectedEventId
+    ) {
+      return;
+    }
+
+    try {
+      const endpoint =
+        hargaData.type === 'jurus'
+          ? `/admin/events/${selectedEventId}/master/kategori-jurus/${hargaData.id}/harga`
+          : `/admin/events/${selectedEventId}/master/kelas-tanding/${hargaData.id}/harga`;
+
+      await api.put(endpoint, {
+        biaya: Number(hargaData.biaya),
+      });
+
+      setHargaData(null);
+
+      await fetchMaster();
+    } catch (err) {
+      alert(
+        err.response?.data?.message ||
+          'Gagal menyimpan harga.'
+      );
+    }
+  };
+
+  const resetHarga = async () => {
+    if (
+      !hargaData ||
+      !selectedEventId ||
+      !hargaData.punyaHargaKhusus
+    ) {
+      return;
+    }
+
+    if (
+      !confirm(
+        'Kembalikan harga ke harga default event?'
+      )
+    ) {
+      return;
+    }
+
+    try {
+      const endpoint =
+        hargaData.type === 'jurus'
+          ? `/admin/events/${selectedEventId}/master/kategori-jurus/${hargaData.id}/harga`
+          : `/admin/events/${selectedEventId}/master/kelas-tanding/${hargaData.id}/harga`;
+
+      await api.delete(endpoint);
+
+      setHargaData(null);
+
+      await fetchMaster();
+    } catch (err) {
+      alert(
+        err.response?.data?.message ||
+          'Gagal mengembalikan harga default.'
+      );
+    }
+  };
+
+  // =====================================================
+  // FILTER
+  // =====================================================
+
+  const filteredJurus = jurusList.filter(
+    (item) =>
+      item.nama
+        ?.toLowerCase()
+        .includes(
+          search.trim().toLowerCase()
+        )
+  );
+
+  const filteredTanding =
+    tandingList.filter((item) => {
+      if (
+        filterKategori &&
+        String(item.kategori_usia_id) !==
+          String(filterKategori)
+      ) {
+        return false;
+      }
+
+      if (
+        filterGender &&
+        item.gender !== filterGender
+      ) {
+        return false;
+      }
+
+      const keyword =
+        search.trim().toLowerCase();
+
+      if (!keyword) return true;
+
+      return (
+        item.kode_kelas
+          ?.toLowerCase()
+          .includes(keyword) ||
+        item.kategori_usia_nama
+          ?.toLowerCase()
+          .includes(keyword)
+      );
+    });
+
+  // =====================================================
+  // UI
+  // =====================================================
+
+  return (
+    <div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-wider text-yosilat-gold/60 mb-1">
+            Master Data
+          </p>
+
+          <h2 className="font-display uppercase text-xl tracking-wide">
+            Jurus & Tanding
+          </h2>
+
+          <p className="text-white/40 text-xs mt-2 max-w-xl">
+            Struktur master bersifat global.
+            Harga disimpan khusus berdasarkan
+            event yang dipilih.
+          </p>
+        </div>
+
+        <div className="w-full lg:w-80">
+          <label className="block text-[10px] font-mono uppercase tracking-wider text-white/40 mb-2">
+            Event
+          </label>
+
+          <select
+            value={selectedEventId}
+            onChange={(e) => {
+              setSelectedEventId(
+                e.target.value
+              );
+
+              setEditData(null);
+              setHargaData(null);
+            }}
+            className="w-full p-3 rounded-lg bg-yosilat-surface border border-yosilat-garis text-white"
+          >
+            {events.length === 0 && (
+              <option value="">
+                Belum ada event
+              </option>
+            )}
+
+            {events.map((event) => (
+              <option
+                key={event.id}
+                value={event.id}
+              >
+                {event.nama}
+              </option>
+            ))}
+          </select>
+
+          {selectedEvent && (
+            <p className="text-[10px] text-white/30 font-mono mt-2 break-all">
+              ID Event: {selectedEvent.id}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {selectedEvent && (
+        <div className="kartu p-4 mb-6 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <p className="text-[10px] uppercase font-mono tracking-wider text-white/35">
+              Event
+            </p>
+
+            <p className="text-white font-medium mt-1">
+              {selectedEvent.nama}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase font-mono tracking-wider text-white/35">
+              Default Tanding
+            </p>
+
+            <p className="text-yosilat-gold font-bold mt-1">
+              {formatRupiah(
+                selectedEvent.biaya_tanding
+              )}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase font-mono tracking-wider text-white/35">
+              Default Jurus
+            </p>
+
+            <p className="text-yosilat-gold font-bold mt-1">
+              {formatRupiah(
+                selectedEvent.biaya_jurus
+              )}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {events.length > 0 && (
+        <>
+          {/* MASTER TYPE */}
+          <div className="flex gap-2 border-b border-yosilat-garis pb-3 mb-5">
+            <button
+              type="button"
+              onClick={() => {
+                setMasterType('jurus');
+                setSearch('');
+              }}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                masterType === 'jurus'
+                  ? 'bg-yosilat-gold text-black'
+                  : 'bg-yosilat-surface text-white/60 hover:text-white'
+              }`}
+            >
+              Master Jurus
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMasterType('tanding');
+                setSearch('');
+              }}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                masterType === 'tanding'
+                  ? 'bg-yosilat-gold text-black'
+                  : 'bg-yosilat-surface text-white/60 hover:text-white'
+              }`}
+            >
+              Master Tanding
+            </button>
+          </div>
+
+          {/* FILTER */}
+          <div className="flex flex-col sm:flex-row gap-3 mb-5">
+            <input
+              value={search}
+              onChange={(e) =>
+                setSearch(e.target.value)
+              }
+              placeholder={
+                masterType === 'jurus'
+                  ? 'Cari jurus...'
+                  : 'Cari kelas...'
+              }
+              className="w-full sm:max-w-xs p-3 rounded-lg bg-yosilat-surface border border-yosilat-garis text-sm text-white placeholder:text-white/30"
+            />
+
+            {masterType === 'tanding' && (
+              <>
+                <select
+                  value={filterKategori}
+                  onChange={(e) =>
+                    setFilterKategori(
+                      e.target.value
+                    )
+                  }
+                  className="p-3 rounded-lg bg-yosilat-surface border border-yosilat-garis text-sm text-white"
+                >
+                  <option value="">
+                    Semua Kategori Usia
+                  </option>
+
+                  {kategoriUsia.map(
+                    (item) => (
+                      <option
+                        key={item.id}
+                        value={item.id}
+                      >
+                        {item.nama}
+                      </option>
+                    )
+                  )}
+                </select>
+
+                <select
+                  value={filterGender}
+                  onChange={(e) =>
+                    setFilterGender(
+                      e.target.value
+                    )
+                  }
+                  className="p-3 rounded-lg bg-yosilat-surface border border-yosilat-garis text-sm text-white"
+                >
+                  <option value="">
+                    Semua Gender
+                  </option>
+                  <option value="PUTRA">
+                    Putra
+                  </option>
+                  <option value="PUTRI">
+                    Putri
+                  </option>
+                </select>
+              </>
+            )}
+          </div>
+
+          {loading ? (
+            <p className="text-center text-white/40 py-10">
+              Memuat master...
+            </p>
+          ) : masterType === 'jurus' ? (
+            /* =========================================
+               MASTER JURUS
+               ========================================= */
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-yosilat-garis text-yosilat-gold/80 font-mono text-[11px] uppercase tracking-wider">
+                    <th className="p-3 text-left">
+                      Urutan
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Jurus
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Harga Event
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Sumber
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredJurus.map(
+                    (item) => (
+                      <tr
+                        key={item.id}
+                        className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50"
+                      >
+                        <td className="p-3 text-white/50">
+                          {item.urutan}
+                        </td>
+
+                        <td className="p-3 font-medium text-white">
+                          {item.nama}
+                        </td>
+
+                        <td className="p-3 text-yosilat-gold font-bold whitespace-nowrap">
+                          {formatRupiah(
+                            item.biaya_efektif
+                          )}
+                        </td>
+
+                        <td className="p-3">
+                          <span
+                            className={`badge ${
+                              item.sumber_biaya ===
+                              'khusus_event'
+                                ? 'badge-valid'
+                                : 'badge-pending'
+                            }`}
+                          >
+                            {item.sumber_biaya ===
+                            'khusus_event'
+                              ? 'Khusus Event'
+                              : 'Default Event'}
+                          </span>
+                        </td>
+
+                        <td className="p-3">
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                bukaEditJurus(
+                                  item
+                                )
+                              }
+                              className="text-yosilat-gold hover:text-white"
+                              title="Edit Master"
+                            >
+                              <Edit3
+                                size={16}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                bukaHarga(
+                                  'jurus',
+                                  item
+                                )
+                              }
+                              className="text-blue-400 hover:text-blue-300 text-xs font-bold"
+                            >
+                              Harga
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+
+              {filteredJurus.length ===
+                0 && (
+                <p className="text-center text-white/35 py-8">
+                  Data jurus tidak
+                  ditemukan.
+                </p>
+              )}
+            </div>
+          ) : (
+            /* =========================================
+               MASTER TANDING
+               ========================================= */
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-yosilat-garis text-yosilat-gold/80 font-mono text-[11px] uppercase tracking-wider">
+                    <th className="p-3 text-left">
+                      Usia
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Gender
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Kelas
+                    </th>
+
+                    <th className="p-3 text-left">
+                      BB
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Harga Event
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Sumber
+                    </th>
+
+                    <th className="p-3 text-left">
+                      Aksi
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredTanding.map(
+                    (item) => (
+                      <tr
+                        key={item.id}
+                        className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50"
+                      >
+                        <td className="p-3 text-white/70 whitespace-nowrap">
+                          {
+                            item.kategori_usia_nama
+                          }
+                        </td>
+
+                        <td className="p-3 text-white/60">
+                          {item.gender}
+                        </td>
+
+                        <td className="p-3 font-bold text-white">
+                          {item.kode_kelas}
+                        </td>
+
+                        <td className="p-3 text-white/50 whitespace-nowrap">
+                          {item.bb_min} –{' '}
+                          {item.bb_max} kg
+                        </td>
+
+                        <td className="p-3 text-yosilat-gold font-bold whitespace-nowrap">
+                          {formatRupiah(
+                            item.biaya_efektif
+                          )}
+                        </td>
+
+                        <td className="p-3">
+                          <span
+                            className={`badge ${
+                              item.sumber_biaya ===
+                              'khusus_event'
+                                ? 'badge-valid'
+                                : 'badge-pending'
+                            }`}
+                          >
+                            {item.sumber_biaya ===
+                            'khusus_event'
+                              ? 'Khusus Event'
+                              : 'Default Event'}
+                          </span>
+                        </td>
+
+                        <td className="p-3">
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                bukaEditTanding(
+                                  item
+                                )
+                              }
+                              className="text-yosilat-gold hover:text-white"
+                              title="Edit Master"
+                            >
+                              <Edit3
+                                size={16}
+                              />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                bukaHarga(
+                                  'tanding',
+                                  item
+                                )
+                              }
+                              className="text-blue-400 hover:text-blue-300 text-xs font-bold"
+                            >
+                              Harga
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+
+              {filteredTanding.length ===
+                0 && (
+                <p className="text-center text-white/35 py-8">
+                  Data kelas tanding
+                  tidak ditemukan.
+                </p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ===============================================
+          MODAL EDIT MASTER
+          =============================================== */}
+
+      {editData && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="kartu p-6 sm:p-8 w-full max-w-lg shadow-kuat">
+            <h2 className="font-display uppercase text-xl text-yosilat-gold mb-6 tracking-wide">
+              Edit Master{' '}
+              {editData.type === 'jurus'
+                ? 'Jurus'
+                : 'Tanding'}
+            </h2>
+
+            <form
+              onSubmit={simpanMaster}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+            >
+              {editData.type ===
+              'jurus' ? (
+                <>
+                  <div className="field sm:col-span-2">
+                    <label>
+                      Nama Jurus
+                    </label>
+
+                    <input
+                      required
+                      value={
+                        editData.nama
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          nama: e.target
+                            .value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>
+                      Urutan
+                    </label>
+
+                    <input
+                      required
+                      min="1"
+                      type="number"
+                      value={
+                        editData.urutan
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          urutan:
+                            e.target
+                              .value,
+                        })
+                      }
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="field">
+                    <label>
+                      Kategori Usia
+                    </label>
+
+                    <select
+                      value={
+                        editData.kategori_usia_id
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          kategori_usia_id:
+                            e.target
+                              .value,
+                        })
+                      }
+                      className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"
+                    >
+                      {kategoriUsia.map(
+                        (item) => (
+                          <option
+                            key={item.id}
+                            value={
+                              item.id
+                            }
+                          >
+                            {item.nama}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label>Gender</label>
+
+                    <select
+                      value={
+                        editData.gender
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          gender:
+                            e.target
+                              .value,
+                        })
+                      }
+                      className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"
+                    >
+                      <option value="PUTRA">
+                        Putra
+                      </option>
+                      <option value="PUTRI">
+                        Putri
+                      </option>
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label>
+                      Kode Kelas
+                    </label>
+
+                    <input
+                      required
+                      value={
+                        editData.kode_kelas
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          kode_kelas:
+                            e.target
+                              .value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>
+                      Urutan
+                    </label>
+
+                    <input
+                      required
+                      min="1"
+                      type="number"
+                      value={
+                        editData.urutan
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          urutan:
+                            e.target
+                              .value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>
+                      BB Minimum
+                    </label>
+
+                    <input
+                      required
+                      min="0"
+                      step="0.01"
+                      type="number"
+                      value={
+                        editData.bb_min
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          bb_min:
+                            e.target
+                              .value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>
+                      BB Maksimum
+                    </label>
+
+                    <input
+                      required
+                      min="0"
+                      step="0.01"
+                      type="number"
+                      value={
+                        editData.bb_max
+                      }
+                      onChange={(e) =>
+                        setEditData({
+                          ...editData,
+                          bb_max:
+                            e.target
+                              .value,
+                        })
+                      }
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="sm:col-span-2 flex gap-3 mt-2">
+                <button
+                  type="submit"
+                  className="btn btn-emas flex-1"
+                >
+                  Simpan
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditData(null)
+                  }
+                  className="btn btn-garis flex-1"
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===============================================
+          MODAL HARGA EVENT
+          =============================================== */}
+
+      {hargaData && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="kartu p-6 sm:p-8 w-full max-w-md shadow-kuat">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-white/40 mb-1">
+              Harga Khusus Event
+            </p>
+
+            <h2 className="font-display uppercase text-xl text-yosilat-gold mb-2 tracking-wide">
+              {hargaData.nama}
+            </h2>
+
+            <p className="text-white/40 text-xs mb-6">
+              {selectedEvent?.nama}
+            </p>
+
+            <form
+              onSubmit={simpanHarga}
+              className="flex flex-col gap-4"
+            >
+              <div className="field">
+                <label>
+                  Harga Event
+                </label>
+
+                <input
+                  required
+                  min="0"
+                  step="1"
+                  type="number"
+                  value={
+                    hargaData.biaya
+                  }
+                  onChange={(e) =>
+                    setHargaData({
+                      ...hargaData,
+                      biaya:
+                        e.target.value,
+                    })
+                  }
+                />
+              </div>
+
+              <div className="rounded-lg border border-yosilat-garis bg-yosilat-black/30 p-3">
+                <p className="text-xs text-white/45">
+                  Status harga:
+                </p>
+
+                <p className="text-sm font-bold mt-1">
+                  {hargaData.punyaHargaKhusus
+                    ? 'Harga khusus event'
+                    : 'Mengikuti harga default event'}
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 mt-2">
+                <button
+                  type="submit"
+                  className="btn btn-emas flex-1"
+                >
+                  Simpan Harga
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHargaData(null)
+                  }
+                  className="btn btn-garis flex-1"
+                >
+                  Batal
+                </button>
+              </div>
+
+              {hargaData.punyaHargaKhusus && (
+                <button
+                  type="button"
+                  onClick={resetHarga}
+                  className="text-sm text-yosilat-merah hover:text-red-300 mt-1"
+                >
+                  Kembalikan ke harga
+                  default event
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
