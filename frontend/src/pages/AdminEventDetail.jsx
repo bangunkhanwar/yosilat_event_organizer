@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import {
   ArrowLeft, Download, FileSpreadsheet, MapPin, Phone,
-  Users, ShieldCheck, Wallet, ChevronRight,
+  Users, ShieldCheck, Wallet, ChevronRight, BarChart3, X,
 } from 'lucide-react';
 
 const badgeKelas = (status) => {
@@ -18,6 +18,8 @@ export default function AdminEventDetail() {
   const navigate = useNavigate();
   const [kontingenList, setKontingenList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [rekap, setRekap] = useState(null);
+  const [showRekap, setShowRekap] = useState(false);
 
   useEffect(() => {
     api.get(`/admin/events/${eventId}/kontingen`)
@@ -39,6 +41,17 @@ export default function AdminEventDetail() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       alert('Gagal mengunduh file Excel.');
+    }
+  };
+
+  const bukaRekap = async () => {
+    setShowRekap(true);
+    try {
+      const res = await api.get(`/admin/events/${eventId}/rekap`);
+      setRekap(res.data);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal memuat rekap');
+      setShowRekap(false);
     }
   };
 
@@ -99,6 +112,12 @@ export default function AdminEventDetail() {
             >
               <FileSpreadsheet size={16} /> Export Excel Import
             </button>
+            <button
+              onClick={bukaRekap}
+              className="btn btn-emas btn-kecil inline-flex items-center gap-2"
+            >
+              <BarChart3 size={16} /> Rekap
+            </button>
           </div>
         </div>
 
@@ -138,6 +157,148 @@ export default function AdminEventDetail() {
           </div>
         )}
       </div>
+
+      {/* Modal Rekap */}
+      {showRekap && (
+        <div className="fixed inset-0 bg-black/70 flex items-start justify-center z-50 p-4 overflow-y-auto">
+          <div className="kartu p-6 sm:p-8 w-full max-w-3xl shadow-kuat my-8">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-white/40 mb-1">Rekap Pendaftaran</p>
+                <h2 className="font-display uppercase text-xl text-yosilat-gold tracking-wide">Ringkasan Event</h2>
+              </div>
+              <button onClick={() => setShowRekap(false)} className="text-white/50 hover:text-white transition-colors">
+                <X size={20} />
+              </button>
+            </div>
+
+            {!rekap ? (
+              <p className="text-center text-white/40 py-10">Memuat rekap...</p>
+            ) : (
+              <div className="space-y-6">
+                {/* Ringkasan */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Kontingen', value: rekap.ringkasan.jumlah_kontingen },
+                    { label: 'Atlet', value: rekap.ringkasan.jumlah_atlet },
+                    { label: 'Official', value: rekap.ringkasan.jumlah_official },
+                    { label: 'Atlet Belum Bayar', value: rekap.ringkasan.jumlah_atlet_belum_bayar },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+                      <p className="text-2xl font-bold text-white">{value}</p>
+                      <p className="text-[10px] text-white/50 font-mono uppercase tracking-wider mt-1">{label}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+                    <p className="text-sm font-bold text-white">{rekap.ringkasan.jumlah_tanding}</p>
+                    <p className="text-[10px] text-white/50 font-mono uppercase mt-1">Atlet Tanding</p>
+                  </div>
+                  <div className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+                    <p className="text-sm font-bold text-white">{rekap.ringkasan.jumlah_jurus}</p>
+                    <p className="text-[10px] text-white/50 font-mono uppercase mt-1">Atlet Jurus</p>
+                  </div>
+                  <div className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4 col-span-2">
+                    <p className="text-lg font-bold text-yosilat-gold">Rp {Number(rekap.ringkasan.total_biaya).toLocaleString()}</p>
+                    <p className="text-[10px] text-white/50 font-mono uppercase mt-1">Total Biaya (non-ditolak)</p>
+                  </div>
+                </div>
+
+                {/* Status Pembayaran */}
+                <div>
+                  <h3 className="font-display uppercase text-sm tracking-wide text-yosilat-gold mb-2">Status Kwitansi</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { label: 'Selesai', value: rekap.ringkasan.kwitansi_selesai, cls: 'text-yosilat-hijau' },
+                      { label: 'Menunggu Konfirmasi', value: rekap.ringkasan.kwitansi_konfirmasi, cls: 'text-yosilat-gold' },
+                      { label: 'Menunggu Bayar', value: rekap.ringkasan.kwitansi_pending, cls: 'text-white' },
+                      { label: 'Ditolak', value: rekap.ringkasan.kwitansi_ditolak, cls: 'text-yosilat-merah' },
+                    ].map(({ label, value, cls }) => (
+                      <div key={label} className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+                        <p className={`text-xl font-bold ${cls}`}>{value}</p>
+                        <p className="text-[10px] text-white/50 font-mono uppercase mt-1">{label}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Breakdown kategori */}
+                {rekap.kategoriUsia.length > 0 && (
+                  <div>
+                    <h3 className="font-display uppercase text-sm tracking-wide text-yosilat-gold mb-2">Per Kategori Usia</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {rekap.kategoriUsia.map((k) => (
+                        <span key={k.nama} className="bg-yosilat-surface border border-yosilat-garis rounded-full px-3 py-1.5 text-xs text-white/70">
+                          {k.nama}: <b className="text-white">{k.jumlah}</b>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {rekap.kategoriJurus.length > 0 && (
+                  <div>
+                    <h3 className="font-display uppercase text-sm tracking-wide text-yosilat-gold mb-2">Per Kategori Jurus</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {rekap.kategoriJurus.map((k) => (
+                        <span key={k.nama} className="bg-yosilat-surface border border-yosilat-garis rounded-full px-3 py-1.5 text-xs text-white/70">
+                          {k.nama}: <b className="text-white">{k.jumlah}</b>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {rekap.kelasTanding.length > 0 && (
+                  <div>
+                    <h3 className="font-display uppercase text-sm tracking-wide text-yosilat-gold mb-2">Per Kelas Tanding</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {rekap.kelasTanding.map((k) => (
+                        <span key={`${k.kode_kelas}-${k.gender}`} className="bg-yosilat-surface border border-yosilat-garis rounded-full px-3 py-1.5 text-xs text-white/70">
+                          {k.kode_kelas} ({k.gender}): <b className="text-white">{k.jumlah}</b>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Per kontingen */}
+                {rekap.kontingen.length > 0 && (
+                  <div>
+                    <h3 className="font-display uppercase text-sm tracking-wide text-yosilat-gold mb-2">Per Kontingen</h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-yosilat-garis text-yosilat-gold/80 font-mono text-[11px] uppercase tracking-wider">
+                            <th className="p-2 text-left">Kontingen</th>
+                            <th className="p-2 text-left">Atlet</th>
+                            <th className="p-2 text-left">Official</th>
+                            <th className="p-2 text-left">Belum Bayar</th>
+                            <th className="p-2 text-left">Biaya</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rekap.kontingen.map((k) => (
+                            <tr key={k.nama_kontingen} className="border-b border-yosilat-garis/30">
+                              <td className="p-2 text-white font-medium">{k.nama_kontingen}</td>
+                              <td className="p-2 text-white/60">{k.jumlah_atlet}</td>
+                              <td className="p-2 text-white/60">{k.jumlah_official}</td>
+                              <td className="p-2 text-white/60">{k.belum_bayar}</td>
+                              <td className="p-2 text-yosilat-gold font-mono text-xs">Rp {Number(k.total_biaya).toLocaleString()}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

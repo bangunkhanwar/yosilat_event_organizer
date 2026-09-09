@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import {
   LogOut, ShieldCheck, Calendar, MapPin, Users, ChevronRight,
-  PlusCircle, Edit3, Trash2, Download, Eye, Menu, X, ChevronDown, Check, FileCheck2, ImageOff,
+  PlusCircle, Edit3, Trash2, Download, Eye, Menu, X, ChevronDown, Check, FileCheck2, ImageOff, Wallet,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
@@ -49,6 +49,7 @@ export default function AdminDashboard() {
     { key: 'atlet', label: 'Atlet', icon: Users },
     { key: 'official', label: 'Official', icon: ShieldCheck },
     { key: 'master', label: 'Master', icon: Edit3 },
+    { key: 'rekening', label: 'Rekening', icon: Wallet },
   ];
 
   return (
@@ -148,6 +149,7 @@ export default function AdminDashboard() {
           {activeTab === 'atlet' && <AtletTab />}
           {activeTab === 'official' && <OfficialTab />}
           {activeTab === 'master' && <MasterTab />}
+          {activeTab === 'rekening' && <RekeningTab />}
         </div>
       </div>
     </div>
@@ -246,6 +248,19 @@ function BerkasIcon({ url, title }) {
   );
 }
 
+function Pagination({ page, total, perPage = 10, onPage }) {
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  return (
+    <div className="flex items-center justify-between gap-3 mt-4 pt-3 border-t border-yosilat-garis/40">
+      <span className="text-xs text-white/40 font-mono">Hal {page} / {totalPages} · {total} data</span>
+      <div className="flex items-center gap-2">
+        <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="btn btn-garis btn-kecil disabled:opacity-40">Sebelumnya</button>
+        <button type="button" disabled={page >= totalPages} onClick={() => onPage(page + 1)} className="btn btn-emas btn-kecil disabled:opacity-40">Berikutnya</button>
+      </div>
+    </div>
+  );
+}
+
 function EventsTab({ navigate }) {
   const [events, setEvents] = useState([]);
   const [form, setForm] = useState({
@@ -254,6 +269,7 @@ function EventsTab({ navigate }) {
   });
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
+  const [page, setPage] = useState(1);
 
   const fetchEvents = async () => {
     try {
@@ -420,7 +436,7 @@ function EventsTab({ navigate }) {
             </tr>
           </thead>
           <tbody>
-            {events.map((ev) => (
+            {events.slice((page - 1) * 10, page * 10).map((ev) => (
               <tr key={ev.id} className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50 transition-colors">
                 <td className="p-3 font-medium text-white">{ev.nama}</td>
                 <td className="p-3 text-white/50 text-xs">
@@ -457,6 +473,7 @@ function EventsTab({ navigate }) {
         {events.length === 0 && (
           <p className="text-center text-white/35 py-8">Belum ada event. Klik tombol “Tambah” untuk membuat.</p>
         )}
+        <Pagination page={page} total={events.length} perPage={10} onPage={setPage} />
       </div>
     </div>
   );
@@ -468,6 +485,7 @@ function KontingenTab() {
   const [form, setForm] = useState({ nama_kontingen: '', no_telp: '', alamat: '', email: '' });
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createForm, setCreateForm] = useState({
@@ -645,7 +663,7 @@ function KontingenTab() {
             </tr>
           </thead>
           <tbody>
-            {kontingenList.map((k) => (
+            {kontingenList.slice((page - 1) * 10, page * 10).map((k) => (
               <tr key={k.id} className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50 transition-colors">
                 <td className="p-3 font-medium text-white">{k.nama_kontingen}</td>
                 <td className="p-3 text-white/60 text-xs">{k.no_telp}</td>
@@ -667,6 +685,7 @@ function KontingenTab() {
         {kontingenList.length === 0 && (
           <p className="text-center text-white/35 py-8">Belum ada kontingen terdaftar.</p>
         )}
+        <Pagination page={page} total={kontingenList.length} perPage={10} onPage={setPage} />
       </div>
     </div>
   );
@@ -681,15 +700,37 @@ function AtletTab() {
   const [selectedEKs, setSelectedEKs] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [kategoriJurusList, setKategoriJurusList] = useState([]);
+  const [page, setPage] = useState(1);
   const [form, setForm] = useState({
     nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
     tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
-    jenis_tanding_jurus: 'TANDING', kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: '',
+    jenis_tanding_jurus: 'TANDING', kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: [],
   });
 
   const fetchEvents = async () => {
     const res = await api.get('/admin/events');
     setEvents(res.data.events);
+  };
+
+  const fetchKategoriJurus = async () => {
+    try {
+      const res = await api.get('/admin/master/kategori-jurus');
+      setKategoriJurusList(res.data.kategoriJurus || []);
+    } catch (err) { console.error(err); }
+  };
+
+  const toggleJurusAdmin = (id) => {
+    const cur = form.kategori_jurus_id || [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    setForm({ ...form, kategori_jurus_id: next });
+  };
+
+  const semuaJurusAdminDipilih = kategoriJurusList.length > 0 && (form.kategori_jurus_id || []).length === kategoriJurusList.length;
+
+  const togglePilihSemuaJurusAdmin = () => {
+    const next = semuaJurusAdminDipilih ? [] : kategoriJurusList.map((j) => j.id);
+    setForm({ ...form, kategori_jurus_id: next });
   };
 
   const fetchEK = async (eventIds) => {
@@ -715,7 +756,7 @@ function AtletTab() {
     } catch (err) { console.error(err); }
   };
 
-  useEffect(() => { fetchEvents(); }, []);
+  useEffect(() => { fetchEvents(); fetchKategoriJurus(); }, []);
   useEffect(() => { fetchEK(selectedEvents); }, [selectedEvents]);
   useEffect(() => { fetchAtlet(); }, [selectedEKs]);
 
@@ -741,7 +782,9 @@ function AtletTab() {
       no_telp: a.no_telp || '', email: a.email || '', daftar: a.daftar,
       jenis_tanding_jurus: a.jenis_tanding_jurus,
       kategori_usia_id: a.kategori_usia_id || '', kelas_tanding_id: a.kelas_tanding_id || '',
-      kategori_jurus_id: a.kategori_jurus_id || '',
+      kategori_jurus_id: (a.kategori_jurus_ids && a.kategori_jurus_ids.length)
+        ? a.kategori_jurus_ids
+        : (a.kategori_jurus_id ? [a.kategori_jurus_id] : []),
     });
     setEditingId(a.id);
     setShowForm(true);
@@ -776,7 +819,7 @@ function AtletTab() {
               setForm({
                 nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
                 tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
-                jenis_tanding_jurus: 'TANDING', kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: '',
+                jenis_tanding_jurus: 'TANDING', kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: [],
               });
             }}
             className="btn btn-emas btn-kecil inline-flex items-center gap-1.5 shrink-0"
@@ -804,6 +847,31 @@ function AtletTab() {
               <div className="field"><label>Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
               <div className="field"><label>Kategori Daftar</label><select value={form.daftar} onChange={(e) => setForm({ ...form, daftar: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="PEMULA">Pemula</option><option value="PRESTASI">Prestasi</option></select></div>
               <div className="field"><label>Tanding/Jurus</label><select value={form.jenis_tanding_jurus} onChange={(e) => setForm({ ...form, jenis_tanding_jurus: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="TANDING">Tanding</option><option value="JURUS">Jurus</option></select></div>
+              {form.jenis_tanding_jurus === 'JURUS' && (
+                <div className="field sm:col-span-2">
+                  <div className="flex items-center justify-between mb-2">
+                    <label>Kategori Jurus</label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-sm font-bold text-yosilat-gold select-none">
+                      <input type="checkbox" checked={semuaJurusAdminDipilih} onChange={togglePilihSemuaJurusAdmin} className="accent-yosilat-gold w-4 h-4" />
+                      Pilih Semua
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                    {kategoriJurusList.map((j) => {
+                      const checked = (form.kategori_jurus_id || []).includes(j.id);
+                      return (
+                        <label key={j.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-colors select-none ${checked ? 'border-yosilat-gold/60 bg-yosilat-gold/10' : 'border-white/10 bg-yosilat-black hover:border-yosilat-gold/40'}`}>
+                          <input type="checkbox" checked={checked} onChange={() => toggleJurusAdmin(j.id)} className="accent-yosilat-gold shrink-0 w-4 h-4" />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-sm text-white/90 truncate">{j.nama}</span>
+                            <span className="block text-xs font-mono text-yosilat-gold/70">Rp {Number(j.biaya).toLocaleString()}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="sm:col-span-2 flex gap-3 mt-2">
                 <button type="submit" className="btn btn-emas flex-1">Simpan</button>
                 <button type="button" onClick={() => setShowForm(false)} className="btn btn-garis flex-1">Batal</button>
@@ -829,7 +897,7 @@ function AtletTab() {
               </tr>
             </thead>
             <tbody>
-              {atletList.map((a) => (
+              {atletList.slice((page - 1) * 10, page * 10).map((a) => (
                 <tr key={a.id} className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50 transition-colors">
                   <td className="p-3 font-medium text-white">{a.nama_lengkap}</td>
                   <td className="p-3 text-yosilat-gold/80 text-xs font-mono">{a.nama_kontingen}</td>
@@ -855,6 +923,7 @@ function AtletTab() {
             </tbody>
           </table>
           {atletList.length === 0 && <p className="text-center text-white/35 py-8">Belum ada atlet untuk kontingen ini.</p>}
+          <Pagination page={page} total={atletList.length} perPage={10} onPage={setPage} />
         </div>
       ) : (
         <p className="text-white/40 text-sm mt-4">Silakan pilih Event dan Kontingen untuk melihat data atlet.</p>
@@ -873,6 +942,7 @@ function OfficialTab() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ nama_lengkap: '', jenis_kelamin: 'LAKI_LAKI', jabatan: '' });
+  const [page, setPage] = useState(1);
 
   const fetchEvents = async () => {
     const res = await api.get('/admin/events');
@@ -986,7 +1056,7 @@ function OfficialTab() {
             </tr>
           </thead>
           <tbody>
-            {officialList.map((o) => (
+            {officialList.slice((page - 1) * 10, page * 10).map((o) => (
               <tr key={o.id} className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50 transition-colors">
                 <td className="p-3 font-medium text-white">{o.nama_lengkap}</td>
                 <td className="p-3 text-white/60 text-xs">{o.jabatan}</td>
@@ -1003,6 +1073,7 @@ function OfficialTab() {
           </tbody>
         </table>
         {officialList.length === 0 && <p className="text-center text-white/35 py-8">Belum ada official.</p>}
+        <Pagination page={page} total={officialList.length} perPage={10} onPage={setPage} />
       </div>
     </div>
   );
@@ -1028,6 +1099,9 @@ function MasterTab() {
 
   const [editData, setEditData] = useState(null);
   const [hargaData, setHargaData] = useState(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createForm, setCreateForm] = useState(null);
+  const [page, setPage] = useState(1);
 
   const formatRupiah = (value) =>
     new Intl.NumberFormat('id-ID', {
@@ -1285,6 +1359,54 @@ function MasterTab() {
     }
   };
 
+  const bukaCreate = () => {
+    setCreateForm(
+      masterType === 'jurus'
+        ? { nama: '', urutan: '' }
+        : { kategori_usia_id: '', gender: 'PUTRA', kode_kelas: '', urutan: '', bb_min: '', bb_max: '' }
+    );
+    setShowCreate(true);
+  };
+
+  const simpanCreate = async (e) => {
+    e.preventDefault();
+    try {
+      if (masterType === 'jurus') {
+        await api.post('/admin/master/kategori-jurus', {
+          nama: createForm.nama,
+          urutan: Number(createForm.urutan),
+        });
+      } else {
+        await api.post('/admin/master/kelas-tanding', {
+          kategori_usia_id: Number(createForm.kategori_usia_id),
+          gender: createForm.gender,
+          kode_kelas: createForm.kode_kelas,
+          urutan: Number(createForm.urutan),
+          bb_min: Number(createForm.bb_min),
+          bb_max: Number(createForm.bb_max),
+        });
+      }
+      setShowCreate(false);
+      await fetchMaster();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal menambah master.');
+    }
+  };
+
+  const hapusMaster = async (type, item) => {
+    if (!confirm(type === 'jurus' ? `Hapus jurus "${item.nama}"?` : `Hapus kelas "${item.kode_kelas}"?`)) return;
+    try {
+      if (type === 'jurus') {
+        await api.delete(`/admin/master/kategori-jurus/${item.id}`);
+      } else {
+        await api.delete(`/admin/master/kelas-tanding/${item.id}`);
+      }
+      await fetchMaster();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal menghapus master.');
+    }
+  };
+
   // =====================================================
   // FILTER
   // =====================================================
@@ -1465,6 +1587,16 @@ function MasterTab() {
             >
               Master Tanding
             </button>
+
+            <div className="ml-auto">
+              <button
+                type="button"
+                onClick={bukaCreate}
+                className="btn btn-emas btn-kecil inline-flex items-center gap-1.5"
+              >
+                <PlusCircle size={16} /> Tambah {masterType === 'jurus' ? 'Jurus' : 'Kelas'}
+              </button>
+            </div>
           </div>
 
           {/* FILTER */}
@@ -1567,7 +1699,7 @@ function MasterTab() {
                 </thead>
 
                 <tbody>
-                  {filteredJurus.map(
+                  {filteredJurus.slice((page - 1) * 10, page * 10).map(
                     (item) => (
                       <tr
                         key={item.id}
@@ -1632,6 +1764,17 @@ function MasterTab() {
                             >
                               Harga
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                hapusMaster('jurus', item)
+                              }
+                              className="text-yosilat-merah hover:text-red-300"
+                              title="Hapus Master"
+                            >
+                              <Trash2 size={16} />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1647,6 +1790,7 @@ function MasterTab() {
                   ditemukan.
                 </p>
               )}
+              <Pagination page={page} total={filteredJurus.length} perPage={10} onPage={setPage} />
             </div>
           ) : (
             /* =========================================
@@ -1687,7 +1831,7 @@ function MasterTab() {
                 </thead>
 
                 <tbody>
-                  {filteredTanding.map(
+                  {filteredTanding.slice((page - 1) * 10, page * 10).map(
                     (item) => (
                       <tr
                         key={item.id}
@@ -1763,6 +1907,17 @@ function MasterTab() {
                             >
                               Harga
                             </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                hapusMaster('tanding', item)
+                              }
+                              className="text-yosilat-merah hover:text-red-300"
+                              title="Hapus Master"
+                            >
+                              <Trash2 size={16} />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1778,9 +1933,77 @@ function MasterTab() {
                   tidak ditemukan.
                 </p>
               )}
+              <Pagination page={page} total={filteredTanding.length} perPage={10} onPage={setPage} />
             </div>
           )}
         </>
+      )}
+
+      {/* ===============================================
+          MODAL CREATE MASTER
+          =============================================== */}
+
+      {showCreate && createForm && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="kartu p-6 sm:p-8 w-full max-w-lg shadow-kuat">
+            <h2 className="font-display uppercase text-xl text-yosilat-gold mb-6 tracking-wide">
+              Tambah {masterType === 'jurus' ? 'Jurus' : 'Kelas Tanding'}
+            </h2>
+            <form onSubmit={simpanCreate} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {masterType === 'jurus' ? (
+                <>
+                  <div className="field sm:col-span-2">
+                    <label>Nama Jurus</label>
+                    <input required value={createForm.nama} onChange={(e) => setCreateForm({ ...createForm, nama: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label>Urutan</label>
+                    <input required min="1" type="number" value={createForm.urutan} onChange={(e) => setCreateForm({ ...createForm, urutan: e.target.value })} />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="field">
+                    <label>Kategori Usia</label>
+                    <select required value={createForm.kategori_usia_id} onChange={(e) => setCreateForm({ ...createForm, kategori_usia_id: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white">
+                      <option value="">-- Pilih --</option>
+                      {kategoriUsia.map((item) => (
+                        <option key={item.id} value={item.id}>{item.nama}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Gender</label>
+                    <select value={createForm.gender} onChange={(e) => setCreateForm({ ...createForm, gender: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white">
+                      <option value="PUTRA">Putra</option>
+                      <option value="PUTRI">Putri</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Kode Kelas</label>
+                    <input required value={createForm.kode_kelas} onChange={(e) => setCreateForm({ ...createForm, kode_kelas: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label>Urutan</label>
+                    <input required min="1" type="number" value={createForm.urutan} onChange={(e) => setCreateForm({ ...createForm, urutan: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label>BB Minimum</label>
+                    <input required min="0" step="0.01" type="number" value={createForm.bb_min} onChange={(e) => setCreateForm({ ...createForm, bb_min: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label>BB Maksimum</label>
+                    <input required min="0" step="0.01" type="number" value={createForm.bb_max} onChange={(e) => setCreateForm({ ...createForm, bb_max: e.target.value })} />
+                  </div>
+                </>
+              )}
+              <div className="sm:col-span-2 flex gap-3 mt-2">
+                <button type="submit" className="btn btn-emas flex-1">Simpan</button>
+                <button type="button" onClick={() => setShowCreate(false)} className="btn btn-garis flex-1">Batal</button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* ===============================================
@@ -2117,6 +2340,137 @@ function MasterTab() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ===================== TAB REKENING =====================
+function RekeningTab() {
+  const [rekeningList, setRekeningList] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({ bank: '', nomor_rekening: '', atas_nama: '', aktif: true });
+
+  const fetchRekening = async () => {
+    try {
+      const res = await api.get('/admin/rekening');
+      setRekeningList(res.data.rekening || []);
+    } catch (err) { console.error(err); }
+  };
+
+  useEffect(() => { fetchRekening(); }, []);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = { bank: form.bank, nomor_rekening: form.nomor_rekening, atas_nama: form.atas_nama, aktif: form.aktif };
+      if (editingId) await api.put(`/admin/rekening/${editingId}`, payload);
+      else await api.post('/admin/rekening', payload);
+      fetchRekening();
+      setShowForm(false);
+      setEditingId(null);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal menyimpan rekening');
+    }
+  };
+
+  const handleEdit = (r) => {
+    setForm({ bank: r.bank, nomor_rekening: r.nomor_rekening, atas_nama: r.atas_nama, aktif: r.aktif });
+    setEditingId(r.id);
+    setShowForm(true);
+  };
+
+  const handleToggleAktif = async (r) => {
+    try {
+      await api.put(`/admin/rekening/${r.id}`, { aktif: !r.aktif });
+      fetchRekening();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal mengubah status');
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (!confirm('Hapus rekening ini?')) return;
+    try {
+      await api.delete(`/admin/rekening/${id}`);
+      fetchRekening();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal menghapus');
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
+        <div>
+          <h2 className="font-display uppercase text-xl tracking-wide">Rekening Pembayaran</h2>
+          <p className="text-white/40 text-xs mt-2 max-w-xl">Nomor rekening yang ditampilkan kepada kontingen saat membayar. Nonaktifkan untuk menyembunyikan.</p>
+        </div>
+        <button
+          onClick={() => { setShowForm(true); setEditingId(null); setForm({ bank: '', nomor_rekening: '', atas_nama: '', aktif: true }); }}
+          className="btn btn-emas btn-kecil inline-flex items-center gap-1.5 shrink-0"
+        >
+          <PlusCircle size={16} /> Tambah Rekening
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="kartu p-6 sm:p-8 w-full max-w-md shadow-kuat">
+            <h2 className="font-display uppercase text-xl text-yosilat-gold mb-6 tracking-wide">
+              {editingId ? 'Edit' : 'Tambah'} Rekening
+            </h2>
+            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+              <div className="field"><label>Bank</label><input required value={form.bank} onChange={(e) => setForm({ ...form, bank: e.target.value })} /></div>
+              <div className="field"><label>Nomor Rekening</label><input required value={form.nomor_rekening} onChange={(e) => setForm({ ...form, nomor_rekening: e.target.value })} /></div>
+              <div className="field"><label>Atas Nama</label><input required value={form.atas_nama} onChange={(e) => setForm({ ...form, atas_nama: e.target.value })} /></div>
+              <label className="flex items-center gap-2 cursor-pointer text-sm text-white/70">
+                <input type="checkbox" checked={form.aktif} onChange={(e) => setForm({ ...form, aktif: e.target.checked })} className="accent-yosilat-gold" />
+                Aktif
+              </label>
+              <div className="flex gap-3 mt-2">
+                <button type="submit" className="btn btn-emas flex-1">Simpan</button>
+                <button type="button" onClick={() => setShowForm(false)} className="btn btn-garis flex-1">Batal</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <div className="overflow-x-auto mt-4">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-yosilat-garis text-yosilat-gold/80 font-mono text-[11px] uppercase tracking-wider">
+              <th className="p-3 text-left">Bank</th>
+              <th className="p-3 text-left">Nomor Rekening</th>
+              <th className="p-3 text-left">Atas Nama</th>
+              <th className="p-3 text-left">Status</th>
+              <th className="p-3 text-left">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rekeningList.map((r) => (
+              <tr key={r.id} className="border-b border-yosilat-garis/30 hover:bg-yosilat-surface/50 transition-colors">
+                <td className="p-3 font-medium text-white">{r.bank}</td>
+                <td className="p-3 text-white/60 font-mono text-xs">{r.nomor_rekening}</td>
+                <td className="p-3 text-white/60 text-xs">{r.atas_nama}</td>
+                <td className="p-3">
+                  <button onClick={() => handleToggleAktif(r)} className={`badge ${r.aktif ? 'badge-valid' : 'badge-ditolak'}`}>
+                    {r.aktif ? 'Aktif' : 'Nonaktif'}
+                  </button>
+                </td>
+                <td className="p-3">
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => handleEdit(r)} className="text-yosilat-gold hover:text-white transition-colors"><Edit3 size={16} /></button>
+                    <button onClick={() => handleDelete(r.id)} className="text-yosilat-merah hover:text-red-300 transition-colors"><Trash2 size={16} /></button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rekeningList.length === 0 && <p className="text-center text-white/35 py-8">Belum ada rekening.</p>}
+      </div>
     </div>
   );
 }

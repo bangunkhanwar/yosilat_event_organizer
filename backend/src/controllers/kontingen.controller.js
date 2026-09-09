@@ -32,7 +32,6 @@ async function daftarEvent(req, res) {
   if (e.rows.length === 0) return res.status(404).json({ message: 'Event tidak ditemukan.' });
   try {
     const { rows } = await pool.query('INSERT INTO event_kontingen (event_id, kontingen_id) VALUES ($1,$2) RETURNING *', [event_id, k.rows[0].id]);
-    await pool.query('INSERT INTO pembayaran (event_kontingen_id, jumlah_tagihan) VALUES ($1,0)', [rows[0].id]);
     res.status(201).json({ eventKontingen: rows[0] });
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ message: 'Sudah terdaftar di event ini.' });
@@ -44,17 +43,19 @@ async function listEventSaya(req, res) {
     `SELECT ek.id, ek.status, ek.created_at, e.id AS event_id, e.nama AS event_nama, e.slug, e.tanggal_mulai, e.tanggal_selesai,
        (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id) AS jumlah_atlet,
        (SELECT COUNT(*) FROM official o WHERE o.event_kontingen_id = ek.id) AS jumlah_official,
-       p.status AS status_pembayaran, p.jumlah_tagihan
+       (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id AND a.pembayaran_id IS NULL) AS jumlah_atlet_belum_bayar,
+       (SELECT COALESCE(SUM(jumlah_tagihan),0) FROM pembayaran WHERE event_kontingen_id = ek.id AND status <> 'ditolak') AS jumlah_tagihan,
+       (SELECT COUNT(*) FROM pembayaran WHERE event_kontingen_id = ek.id) AS jumlah_kwitansi,
+       CASE
+         WHEN (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id) = 0 THEN 'belum_bayar'
+         WHEN (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id AND a.pembayaran_id IS NULL) = 0 THEN 'selesai'
+         WHEN EXISTS (SELECT 1 FROM pembayaran WHERE event_kontingen_id = ek.id AND status = 'menunggu_konfirmasi') THEN 'menunggu_konfirmasi'
+         WHEN EXISTS (SELECT 1 FROM pembayaran WHERE event_kontingen_id = ek.id AND status = 'menunggu_pembayaran') THEN 'menunggu_pembayaran'
+         ELSE 'belum_bayar'
+       END AS status_pembayaran
      FROM event_kontingen ek
      JOIN events e ON e.id = ek.event_id
      JOIN kontingen k ON k.id = ek.kontingen_id
-     LEFT JOIN LATERAL (
-       SELECT status, jumlah_tagihan
-       FROM pembayaran
-       WHERE event_kontingen_id = ek.id
-       ORDER BY created_at DESC
-       LIMIT 1
-     ) p ON true
      WHERE k.user_id = $1
      ORDER BY ek.created_at DESC`,
     [req.user.id]

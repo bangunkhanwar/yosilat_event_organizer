@@ -13,14 +13,17 @@ async function buatWorkbookAtletEvent(eventId) {
   const { rows } = await pool.query(
     `SELECT k.nama_kontingen, a.nama_lengkap, a.nik, a.jenis_kelamin, a.tanggal_lahir,
             a.daftar, a.jenis_tanding_jurus, a.berat_badan, a.tinggi_badan,
-            ku.nama AS kategori_usia, kt.kode_kelas, kj.nama AS kategori_jurus,
+            ku.nama AS kategori_usia, kt.kode_kelas,
+            (SELECT string_agg(kj.nama, ', ' ORDER BY kj.urutan)
+             FROM atlet_jurus aj
+             JOIN kategori_jurus kj ON kj.id = aj.kategori_jurus_id
+             WHERE aj.atlet_id = a.id) AS kategori_jurus,
             a.nomor_pertandingan, a.status_verifikasi
      FROM atlet a
      JOIN event_kontingen ek ON ek.id = a.event_kontingen_id
      JOIN kontingen k ON k.id = ek.kontingen_id
      LEFT JOIN kategori_usia ku ON ku.id = a.kategori_usia_id
      LEFT JOIN kelas_tanding kt ON kt.id = a.kelas_tanding_id
-     LEFT JOIN kategori_jurus kj ON kj.id = a.kategori_jurus_id
      WHERE ek.event_id = $1
      ORDER BY k.nama_kontingen ASC, a.nama_lengkap ASC`,
     [eventId]

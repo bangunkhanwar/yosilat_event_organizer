@@ -6,5 +6,6 @@ const adminController = require('../controllers/admin.controller');
 router.get('/kategori-usia', adminController.listKategoriUsia);
 router.get('/kelas-tanding', adminController.listKelasTanding);
 router.get('/kategori-jurus', adminController.listKategoriJurus);
+router.get('/rekening', adminController.listRekeningAktif);
 
 module.exports = router;

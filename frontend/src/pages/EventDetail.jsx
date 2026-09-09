@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import {
   ArrowLeft, Wallet, Users, ShieldCheck, Plus, ChevronDown,
-  Trash2, UploadCloud, FileCheck2,
+  Trash2, UploadCloud, FileCheck2, Pencil, X,
 } from 'lucide-react';
 
 const badgeKelas = (status) => {
@@ -36,7 +36,8 @@ export default function EventDetail() {
 
   const [atletList, setAtletList] = useState([]);
   const [officialList, setOfficialList] = useState([]);
-  const [pembayaran, setPembayaran] = useState(null);
+  const [pembayaranList, setPembayaranList] = useState([]);
+  const [rekeningList, setRekeningList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -53,39 +54,44 @@ export default function EventDetail() {
 
   const [showAtletForm, setShowAtletForm] = useState(false);
   const [showOfficialForm, setShowOfficialForm] = useState(false);
+  const [editingOfficialId, setEditingOfficialId] = useState(null);
 
   const [atletForm, setAtletForm] = useState({
     nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
     tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
-    kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: '',
+    kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: [],
   });
 
   const [isTanding, setIsTanding] = useState(true);
   const [isJurus, setIsJurus] = useState(false);
   const [atletFiles, setAtletFiles] = useState({});
+  const [editingAtletIds, setEditingAtletIds] = useState(null);
 
   const [officialForm, setOfficialForm] = useState({ nama_lengkap: '', jenis_kelamin: 'LAKI_LAKI', jabatan: '' });
   const [officialFoto, setOfficialFoto] = useState(null);
 
-  const [buktiFile, setBuktiFile] = useState(null);
+  const [buktiFiles, setBuktiFiles] = useState({});
+  const [pilihBayar, setPilihBayar] = useState([]);
 
   const muatData = async () => {
     try {
       setLoading(true);
-      const [atletRes, officialRes, pembayaranRes, usiaRes, kelasRes, jurusRes] = await Promise.all([
+      const [atletRes, officialRes, pembayaranRes, usiaRes, kelasRes, jurusRes, rekeningRes] = await Promise.all([
         api.get(`/me/event-kontingen/${ekId}/atlet`),
         api.get(`/me/event-kontingen/${ekId}/official`),
         api.get(`/me/event-kontingen/${ekId}/pembayaran`),
         api.get('/master/kategori-usia'),
         api.get('/master/kelas-tanding'),
         api.get('/master/kategori-jurus'),
+        api.get('/master/rekening'),
       ]);
       setAtletList(atletRes.data.atlet);
       setOfficialList(officialRes.data.official);
-      setPembayaran(pembayaranRes.data.pembayaran);
+      setPembayaranList(pembayaranRes.data.pembayaran || []);
       setKategoriUsiaList(usiaRes.data.kategoriUsia);
       setKelasTandingList(kelasRes.data.kelasTanding);
       setKategoriJurusList(jurusRes.data.kategoriJurus);
+      setRekeningList(rekeningRes.data.rekening || []);
     } catch (err) {
       setError(err.response?.data?.message || 'Gagal memuat data');
     } finally {
@@ -101,6 +107,19 @@ export default function EventDetail() {
     return true;
   });
 
+  const toggleJurus = (id) => {
+    const cur = atletForm.kategori_jurus_id || [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    setAtletForm({ ...atletForm, kategori_jurus_id: next });
+  };
+
+  const semuaJurusDipilih = kategoriJurusList.length > 0 && (atletForm.kategori_jurus_id || []).length === kategoriJurusList.length;
+
+  const togglePilihSemuaJurus = () => {
+    const next = semuaJurusDipilih ? [] : kategoriJurusList.map((j) => j.id);
+    setAtletForm({ ...atletForm, kategori_jurus_id: next });
+  };
+
   const tambahAtlet = async (e) => {
     e.preventDefault();
     setError('');
@@ -113,8 +132,8 @@ export default function EventDetail() {
       setError('Pilih Kelas Tanding terlebih dahulu.');
       return;
     }
-    if (isJurus && !atletForm.kategori_jurus_id) {
-      setError('Pilih Kategori Jurus terlebih dahulu.');
+    if (isJurus && (!atletForm.kategori_jurus_id || atletForm.kategori_jurus_id.length === 0)) {
+      setError('Pilih minimal satu Kategori Jurus.');
       return;
     }
 
@@ -132,7 +151,7 @@ export default function EventDetail() {
         if (jenis === 'TANDING') {
           formData.append('kelas_tanding_id', atletForm.kelas_tanding_id);
         } else {
-          formData.append('kategori_jurus_id', atletForm.kategori_jurus_id);
+          (atletForm.kategori_jurus_id || []).forEach((id) => formData.append('kategori_jurus_id', id));
         }
 
         if (atletFiles.pas_foto) formData.append('pas_foto', atletFiles.pas_foto);
@@ -143,11 +162,11 @@ export default function EventDetail() {
       }
 
       await muatData();
-      
+
       setAtletForm({
         nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
         tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
-        kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: '',
+        kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: [],
       });
       setAtletFiles({});
       setIsTanding(true);
@@ -176,6 +195,76 @@ export default function EventDetail() {
     }
   };
 
+
+  const editAtlet = (a) => {
+    setAtletForm({
+      nama_lengkap: a.nama_lengkap || '',
+      nik: a.nik || '',
+      jenis_kelamin: a.jenis_kelamin || 'PUTRA',
+      tempat_lahir: a.tempat_lahir || '',
+      tanggal_lahir: (a.tanggal_lahir || '').slice(0, 10),
+      tinggi_badan: a.tinggi_badan ?? '',
+      berat_badan: a.berat_badan ?? '',
+      no_telp: a.no_telp || '',
+      email: a.email || '',
+      daftar: a.daftar || 'PEMULA',
+      kategori_usia_id: a.kategori_usia_id || '',
+      kelas_tanding_id: a.kelas_tanding_id || '',
+      kategori_jurus_id: [],
+    });
+    setAtletFiles({});
+    setIsTanding((a.jenisGabungan || []).includes('TANDING'));
+    setIsJurus((a.jenisGabungan || []).includes('JURUS'));
+    setEditingAtletIds(a.ids);
+    setShowAtletForm(true);
+  };
+
+  const updateAtlet = async (e) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.append('nama_lengkap', atletForm.nama_lengkap);
+      formData.append('nik', atletForm.nik);
+      formData.append('jenis_kelamin', atletForm.jenis_kelamin);
+      formData.append('tempat_lahir', atletForm.tempat_lahir);
+      formData.append('tanggal_lahir', atletForm.tanggal_lahir);
+      formData.append('tinggi_badan', atletForm.tinggi_badan);
+      formData.append('berat_badan', atletForm.berat_badan);
+      formData.append('no_telp', atletForm.no_telp || '');
+      formData.append('email', atletForm.email || '');
+      formData.append('daftar', atletForm.daftar);
+      editingAtletIds.forEach((id) => formData.append('atletIds', id));
+      if (atletFiles.pas_foto) formData.append('pas_foto', atletFiles.pas_foto);
+      if (atletFiles.kartu_keluarga) formData.append('kartu_keluarga', atletFiles.kartu_keluarga);
+      if (atletFiles.ktp) formData.append('ktp', atletFiles.ktp);
+
+      await api.put(`/me/event-kontingen/${ekId}/atlet`, formData);
+
+      await muatData();
+      setAtletForm({
+        nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
+        tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
+        kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: [],
+      });
+      setAtletFiles({});
+      setIsTanding(true);
+      setIsJurus(false);
+      setEditingAtletIds(null);
+      setShowAtletForm(false);
+      tampilkanNotif('Data atlet berhasil diperbarui.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Gagal memperbarui atlet');
+    }
+  };
+
+  const editOfficial = (o) => {
+    setOfficialForm({ nama_lengkap: o.nama_lengkap, jenis_kelamin: o.jenis_kelamin, jabatan: o.jabatan });
+    setOfficialFoto(null);
+    setEditingOfficialId(o.id);
+    setShowOfficialForm(true);
+  };
+
   const tambahOfficial = async (e) => {
     e.preventDefault();
     try {
@@ -184,13 +273,18 @@ export default function EventDetail() {
       formData.append('jenis_kelamin', officialForm.jenis_kelamin);
       formData.append('jabatan', officialForm.jabatan);
       if (officialFoto) formData.append('foto', officialFoto);
-      await api.post(`/me/event-kontingen/${ekId}/official`, formData);
+      if (editingOfficialId) {
+        await api.put(`/me/event-kontingen/${ekId}/official/${editingOfficialId}`, formData);
+      } else {
+        await api.post(`/me/event-kontingen/${ekId}/official`, formData);
+      }
       muatData();
       setOfficialForm({ nama_lengkap: '', jenis_kelamin: 'LAKI_LAKI', jabatan: '' });
       setOfficialFoto(null);
+      setEditingOfficialId(null);
       setShowOfficialForm(false);
     } catch (err) {
-      setError(err.response?.data?.message || 'Gagal menambah official');
+      setError(err.response?.data?.message || 'Gagal menyimpan official');
     }
   };
 
@@ -204,16 +298,70 @@ export default function EventDetail() {
     }
   };
 
-  const uploadBukti = async () => {
-    if (!buktiFile) return;
+  // Kelompokkan atlet berdasarkan NIK + nama (1 orang TANDING + JURUS = beberapa baris)
+  const atletGroups = Object.values(
+    atletList.reduce((acc, a) => {
+      const key = `${a.nik}-${a.nama_lengkap}`;
+      if (!acc[key]) {
+        acc[key] = { ...a, groupKey: key, ids: [a.id], jenisGabungan: [a.jenis_tanding_jurus], sudahBayar: !!a.pembayaran_id };
+      } else {
+        acc[key].ids.push(a.id);
+        acc[key].jenisGabungan.push(a.jenis_tanding_jurus);
+        if (a.kode_kelas) acc[key].kode_kelas = a.kode_kelas;
+        if (a.kategori_jurus_nama) acc[key].kategori_jurus_nama = a.kategori_jurus_nama;
+        acc[key].sudahBayar = acc[key].sudahBayar && !!a.pembayaran_id;
+      }
+      return acc;
+    }, {})
+  );
+
+  const belumBayarGroups = atletGroups.filter((g) => !g.sudahBayar);
+  const semuaBelumBayarDipilih = belumBayarGroups.length > 0 && pilihBayar.length === belumBayarGroups.length;
+
+  const togglePilihBayar = (key) => {
+    setPilihBayar((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  };
+
+  const togglePilihSemuaBelumBayar = () => {
+    setPilihBayar(semuaBelumBayarDipilih ? [] : belumBayarGroups.map((g) => g.groupKey));
+  };
+
+  const buatTagihan = async () => {
+    if (pilihBayar.length === 0) { setError('Pilih minimal satu atlet.'); return; }
+    const ids = atletGroups.filter((g) => pilihBayar.includes(g.groupKey)).flatMap((g) => g.ids);
+    try {
+      await api.post(`/me/event-kontingen/${ekId}/pembayaran`, { atletIds: ids });
+      setPilihBayar([]);
+      await muatData();
+      tampilkanNotif('Tagihan berhasil dibuat.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Gagal membuat tagihan');
+    }
+  };
+
+  const uploadBukti = async (id) => {
+    const file = buktiFiles[id];
+    if (!file) return;
     try {
       const formData = new FormData();
-      formData.append('bukti_transfer', buktiFile);
-      await api.post(`/me/event-kontingen/${ekId}/pembayaran/bukti-transfer`, formData);
-      muatData();
-      setBuktiFile(null);
+      formData.append('bukti_transfer', file);
+      await api.post(`/me/event-kontingen/${ekId}/pembayaran/${id}/bukti-transfer`, formData);
+      setBuktiFiles((prev) => { const n = { ...prev }; delete n[id]; return n; });
+      await muatData();
+      tampilkanNotif('Bukti transfer diunggah.');
     } catch (err) {
       setError(err.response?.data?.message || 'Gagal upload');
+    }
+  };
+
+  const hapusTagihan = async (id) => {
+    if (!confirm('Batalkan tagihan ini? Atlet akan kembali ke status belum bayar.')) return;
+    try {
+      await api.delete(`/me/event-kontingen/${ekId}/pembayaran/${id}`);
+      await muatData();
+      tampilkanNotif('Tagihan dibatalkan.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Gagal membatalkan');
     }
   };
 
@@ -258,26 +406,88 @@ export default function EventDetail() {
             <Wallet size={18} className="text-yosilat-gold" />
             <h2 className="font-display uppercase text-xl tracking-wide">Pembayaran</h2>
           </div>
-          {pembayaran ? (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-mono text-sm text-white/50">Tagihan</span>
-                <span className="font-display text-2xl text-yosilat-gold">
-                  Rp {Number(pembayaran.jumlah_tagihan).toLocaleString()}
-                </span>
-                <span className={`badge ${badgeKelas(pembayaran.status)}`}>{pembayaran.status}</span>
-              </div>
-              {pembayaran.status === 'menunggu_pembayaran' && (
-                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center pt-2">
-                  <FileField label="Bukti Transfer" file={buktiFile} onChange={(e) => setBuktiFile(e.target.files[0])} />
-                  <button onClick={uploadBukti} className="btn btn-emas btn-kecil shrink-0 inline-flex items-center gap-2">
-                    <FileCheck2 size={16} /> Upload Bukti
-                  </button>
+
+          {/* Info Rekening */}
+          {rekeningList.length > 0 && (
+            <div className="mb-5 pb-5 border-b border-yosilat-garis space-y-2">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-white/40">Transfer ke</p>
+              {rekeningList.map((r) => (
+                <div key={r.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-yosilat-black/40 border border-yosilat-garis rounded-lg px-4 py-3 gap-1">
+                  <div>
+                    <p className="text-sm font-bold text-white">{r.bank}</p>
+                    <p className="text-xs text-white/45">{r.atas_nama}</p>
+                  </div>
+                  <p className="font-mono text-sm text-yosilat-gold tracking-wider">{r.nomor_rekening}</p>
                 </div>
-              )}
+              ))}
             </div>
+          )}
+
+          {/* Buat Tagihan Baru */}
+          {belumBayarGroups.length > 0 && (
+            <div className="mb-5 pb-5 border-b border-yosilat-garis">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <label className="flex items-center gap-2 cursor-pointer text-sm font-bold text-yosilat-gold">
+                  <input type="checkbox" checked={semuaBelumBayarDipilih} onChange={togglePilihSemuaBelumBayar} className="accent-yosilat-gold" />
+                  Pilih Semua Atlet Belum Bayar
+                </label>
+                <button onClick={buatTagihan} disabled={pilihBayar.length === 0} className="btn btn-emas btn-kecil disabled:opacity-40">
+                  Buat Tagihan ({pilihBayar.length})
+                </button>
+              </div>
+              <div className="space-y-1 max-h-52 overflow-y-auto">
+                {belumBayarGroups.map((g) => (
+                  <label key={g.groupKey} className="flex items-center gap-2 cursor-pointer text-sm text-white/80 hover:text-white py-1">
+                    <input type="checkbox" checked={pilihBayar.includes(g.groupKey)} onChange={() => togglePilihBayar(g.groupKey)} className="accent-yosilat-gold shrink-0" />
+                    <span className="truncate">{g.nama_lengkap}</span>
+                    <span className="text-xs text-white/40 font-mono shrink-0">
+                      {g.jenisGabungan.length > 1 ? 'TANDING + JURUS' : g.jenisGabungan[0]}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Daftar Kwitansi */}
+          {pembayaranList.length === 0 ? (
+            <p className="text-white/35 text-sm">Belum ada tagihan.</p>
           ) : (
-            <p className="text-white/35 text-sm">Belum ada data pembayaran.</p>
+            <div className="space-y-3">
+              {pembayaranList.map((p) => (
+                <div key={p.id} className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-3.5">
+                  <div className="flex flex-wrap items-center gap-3 mb-2">
+                    <span className="font-mono text-xs text-white/50">Tagihan</span>
+                    <span className="font-display text-lg text-yosilat-gold">
+                      Rp {Number(p.jumlah_tagihan).toLocaleString()}
+                    </span>
+                    <span className={`badge ${badgeKelas(p.status)}`}>{p.status}</span>
+                  </div>
+                  {p.status === 'menunggu_pembayaran' && (
+                    <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center pt-2 border-t border-yosilat-garis">
+                      <FileField label="Bukti Transfer" file={buktiFiles[p.id]} onChange={(e) => setBuktiFiles({ ...buktiFiles, [p.id]: e.target.files[0] })} />
+                      <button onClick={() => uploadBukti(p.id)} className="btn btn-emas btn-kecil shrink-0 inline-flex items-center gap-2">
+                        <FileCheck2 size={16} /> Upload
+                      </button>
+                      <button onClick={() => hapusTagihan(p.id)} className="btn btn-garis btn-kecil shrink-0 inline-flex items-center gap-2">
+                        <Trash2 size={14} /> Batal
+                      </button>
+                    </div>
+                  )}
+                  {p.status === 'menunggu_konfirmasi' && (
+                    <p className="text-xs text-white/40 pt-2 border-t border-yosilat-garis">Menunggu verifikasi admin.</p>
+                  )}
+                  {p.status === 'selesai' && (
+                    <p className="text-xs text-yosilat-hijau pt-2 border-t border-yosilat-garis">Pembayaran diverifikasi.</p>
+                  )}
+                  {p.status === 'ditolak' && (
+                    <p className="text-xs text-yosilat-merah pt-2 border-t border-yosilat-garis">
+                      Ditolak. {p.catatan_admin ? `Catatan: ${p.catatan_admin}` : 'Atlet dapat dibayar ulang.'}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
           )}
         </div>
 
@@ -289,7 +499,18 @@ export default function EventDetail() {
               <h2 className="font-display uppercase text-xl tracking-wide">Atlet ({atletList.length})</h2>
             </div>
             <button
-              onClick={() => setShowAtletForm((s) => !s)}
+              onClick={() => {
+                setEditingAtletIds(null);
+                setAtletForm({
+                  nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
+                  tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
+                  kategori_usia_id: '', kelas_tanding_id: '', kategori_jurus_id: [],
+                });
+                setAtletFiles({});
+                setIsTanding(true);
+                setIsJurus(false);
+                setShowAtletForm((s) => !s);
+              }}
               className="btn btn-emas btn-kecil inline-flex items-center gap-1.5"
             >
               <Plus size={16} className={`transition-transform ${showAtletForm ? 'rotate-45' : ''}`} />
@@ -297,20 +518,8 @@ export default function EventDetail() {
             </button>
           </div>
 
-          <div className="space-y-2 mb-2">
-            {Object.values(
-              atletList.reduce((acc, a) => {
-                const key = `${a.nik}-${a.nama_lengkap}`;
-                if (!acc[key]) acc[key] = { ...a, ids: [a.id], jenisGabungan: [a.jenis_tanding_jurus] };
-                else {
-                  acc[key].ids.push(a.id);
-                  acc[key].jenisGabungan.push(a.jenis_tanding_jurus);
-                  if (a.kode_kelas) acc[key].kode_kelas = a.kode_kelas;
-                  if (a.kategori_jurus_nama) acc[key].kategori_jurus_nama = a.kategori_jurus_nama;
-                }
-                return acc;
-              }, {})
-            ).map((a) => (
+            <div className="space-y-2 mb-2">
+            {atletGroups.map((a) => (
               <div key={a.ids.join('-')} className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-yosilat-surface border border-yosilat-garis rounded-xl p-3.5 gap-2">
                 <div className="text-sm">
                   <span className="font-bold text-white">{a.nama_lengkap}</span>
@@ -323,16 +532,27 @@ export default function EventDetail() {
                     {a.kategori_jurus_nama && <span>Jurus: {a.kategori_jurus_nama}</span>}
                   </div>
                 </div>
-                <button onClick={() => hapusAtlet(a.ids)} className="text-yosilat-merah hover:text-red-300 transition-colors shrink-0">
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button onClick={() => editAtlet(a)} className="text-yosilat-gold hover:text-white transition-colors">
+                    <Pencil size={16} />
+                  </button>
+                  <button onClick={() => hapusAtlet(a.ids)} className="text-yosilat-merah hover:text-red-300 transition-colors">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             ))}
             {atletList.length === 0 && <p className="text-white/35 text-sm">Belum ada atlet ditambahkan.</p>}
           </div>
 
           {showAtletForm && (
-            <form onSubmit={tambahAtlet} className="mt-5 pt-5 border-t border-yosilat-garis grid grid-cols-1 sm:grid-cols-2 gap-4 field">
+            <div className="fixed inset-0 bg-black/70 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
+              <div className="kartu p-5 sm:p-6 w-full max-w-2xl shadow-kuat my-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-display uppercase text-lg tracking-wide text-yosilat-gold">{editingAtletIds ? 'Edit Atlet' : 'Tambah Atlet'}</h3>
+                  <button type="button" onClick={() => { setShowAtletForm(false); setEditingAtletIds(null); }} className="text-white/50 hover:text-white transition-colors"><X size={20} /></button>
+                </div>
+                <form onSubmit={(e) => (editingAtletIds ? updateAtlet(e) : tambahAtlet(e))} className="grid grid-cols-1 sm:grid-cols-2 gap-4 field max-h-[70vh] overflow-y-auto pr-1">
               <div><label>Nama Lengkap</label><input required value={atletForm.nama_lengkap} onChange={e => setAtletForm({...atletForm, nama_lengkap: e.target.value})} /></div>
               <div><label>NIK</label><input required value={atletForm.nik} onChange={e => setAtletForm({...atletForm, nik: e.target.value})} /></div>
               <div>
@@ -355,17 +575,26 @@ export default function EventDetail() {
                   <option value="PRESTASI">Prestasi</option>
                 </select>
               </div>
-              <div>
-                <label>Kategori Usia</label>
-                <select value={atletForm.kategori_usia_id} onChange={e => setAtletForm({...atletForm, kategori_usia_id: e.target.value})}>
-                  <option value="">-- Pilih Kategori Usia --</option>
-                  {kategoriUsiaList.map(u => (
-                    <option key={u.id} value={u.id}>{u.nama} ({u.usia_min}–{u.usia_maks} th)</option>
-                  ))}
-                </select>
-              </div>
+              {!editingAtletIds && (
+                <div>
+                  <label>Kategori Usia</label>
+                  <select value={atletForm.kategori_usia_id} onChange={e => setAtletForm({...atletForm, kategori_usia_id: e.target.value})}>
+                    <option value="">-- Pilih Kategori Usia --</option>
+                    {kategoriUsiaList.map(u => (
+                      <option key={u.id} value={u.id}>{u.nama} ({u.usia_min}–{u.usia_maks} th)</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {editingAtletIds && (
+                <div className="sm:col-span-2 text-xs text-white/50 bg-yosilat-surface border border-yosilat-garis rounded-lg p-3">
+                  Kategori Tanding/Jurus tidak dapat diubah saat edit. Untuk mengubah kategori, hapus atlet lalu daftarkan ulang.
+                </div>
+              )}
 
               {/* Toggle Tanding / Jurus */}
+              {!editingAtletIds && (
               <div className="sm:col-span-2 flex gap-3">
                 <button
                   type="button"
@@ -386,8 +615,9 @@ export default function EventDetail() {
                   Jurus
                 </button>
               </div>
+              )}
 
-              {isTanding && (
+              {!editingAtletIds && isTanding && (
                 <div className="sm:col-span-2">
                   <label>Kelas Tanding</label>
                   <select value={atletForm.kelas_tanding_id} onChange={(e) => setAtletForm({ ...atletForm, kelas_tanding_id: e.target.value })}>
@@ -401,15 +631,29 @@ export default function EventDetail() {
                 </div>
               )}
 
-              {isJurus && (
+              {!editingAtletIds && isJurus && (
                 <div className="sm:col-span-2">
-                  <label>Kategori Jurus</label>
-                  <select value={atletForm.kategori_jurus_id} onChange={(e) => setAtletForm({ ...atletForm, kategori_jurus_id: e.target.value })}>
-                    <option value="">-- Pilih Kategori Jurus --</option>
-                    {kategoriJurusList.map(j => (
-                      <option key={j.id} value={j.id}>{j.nama} — Rp {Number(j.biaya).toLocaleString()}</option>
-                    ))}
-                  </select>
+                  <div className="flex items-center justify-between mb-2">
+                    <label>Kategori Jurus</label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-sm font-bold text-yosilat-gold select-none">
+                      <input type="checkbox" checked={semuaJurusDipilih} onChange={togglePilihSemuaJurus} className="accent-yosilat-gold w-4 h-4" />
+                      Pilih Semua
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+                    {kategoriJurusList.map(j => {
+                      const checked = (atletForm.kategori_jurus_id || []).includes(j.id);
+                      return (
+                        <label key={j.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-colors select-none ${checked ? 'border-yosilat-gold/60 bg-yosilat-gold/10' : 'border-yosilat-garis bg-yosilat-surface hover:border-yosilat-gold/40'}`}>
+                          <input type="checkbox" checked={checked} onChange={() => toggleJurus(j.id)} className="accent-yosilat-gold shrink-0 w-4 h-4" />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-sm text-white/90 truncate">{j.nama}</span>
+                            <span className="block text-xs font-mono text-yosilat-gold/70">Rp {Number(j.biaya).toLocaleString()}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -420,10 +664,12 @@ export default function EventDetail() {
               </div>
 
               <div className="sm:col-span-2 flex gap-3 mt-2">
-                <button type="submit" className="btn btn-emas flex-1">Simpan Atlet</button>
-                <button type="button" onClick={() => setShowAtletForm(false)} className="btn btn-garis flex-1">Batal</button>
+                <button type="submit" className="btn btn-emas flex-1">{editingAtletIds ? 'Update Atlet' : 'Simpan Atlet'}</button>
+                <button type="button" onClick={() => { setShowAtletForm(false); setEditingAtletIds(null); }} className="btn btn-garis flex-1">Batal</button>
               </div>
-            </form>
+                </form>
+              </div>
+            </div>
           )}
         </div>
 
@@ -450,16 +696,27 @@ export default function EventDetail() {
                   <span className="font-bold text-white">{o.nama_lengkap}</span>
                   <span className="text-white/40 font-mono text-xs ml-2">{o.jabatan} · {o.jenis_kelamin}</span>
                 </div>
-                <button onClick={() => hapusOfficial(o.id)} className="text-yosilat-merah hover:text-red-300 transition-colors shrink-0">
-                  <Trash2 size={16} />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button onClick={() => editOfficial(o)} className="text-yosilat-gold hover:text-white transition-colors">
+                    <Pencil size={16} />
+                  </button>
+                  <button onClick={() => hapusOfficial(o.id)} className="text-yosilat-merah hover:text-red-300 transition-colors">
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             ))}
             {officialList.length === 0 && <p className="text-white/35 text-sm">Belum ada official ditambahkan.</p>}
           </div>
 
           {showOfficialForm && (
-            <form onSubmit={tambahOfficial} className="mt-5 pt-5 border-t border-yosilat-garis grid grid-cols-1 sm:grid-cols-2 gap-4 field">
+            <div className="fixed inset-0 bg-black/70 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
+              <div className="kartu p-5 sm:p-6 w-full max-w-md shadow-kuat my-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-display uppercase text-lg tracking-wide text-yosilat-gold">{editingOfficialId ? 'Edit Official' : 'Tambah Official'}</h3>
+                  <button type="button" onClick={() => { setShowOfficialForm(false); setEditingOfficialId(null); setOfficialForm({ nama_lengkap: '', jenis_kelamin: 'LAKI_LAKI', jabatan: '' }); }} className="text-white/50 hover:text-white transition-colors"><X size={20} /></button>
+                </div>
+                <form onSubmit={tambahOfficial} className="grid grid-cols-1 sm:grid-cols-2 gap-4 field">
               <div><label>Nama Lengkap</label><input required value={officialForm.nama_lengkap} onChange={e => setOfficialForm({...officialForm, nama_lengkap: e.target.value})} /></div>
               <div>
                 <label>Jenis Kelamin</label>
@@ -473,10 +730,12 @@ export default function EventDetail() {
                 <FileField label="Foto Official" file={officialFoto} onChange={e => setOfficialFoto(e.target.files[0])} />
               </div>
               <div className="sm:col-span-2 flex gap-3 mt-2">
-                <button type="submit" className="btn btn-emas flex-1">Simpan Official</button>
-                <button type="button" onClick={() => setShowOfficialForm(false)} className="btn btn-garis flex-1">Batal</button>
+                <button type="submit" className="btn btn-emas flex-1">{editingOfficialId ? 'Update Official' : 'Simpan Official'}</button>
+                <button type="button" onClick={() => { setShowOfficialForm(false); setEditingOfficialId(null); setOfficialForm({ nama_lengkap: '', jenis_kelamin: 'LAKI_LAKI', jabatan: '' }); }} className="btn btn-garis flex-1">Batal</button>
               </div>
-            </form>
+                </form>
+              </div>
+            </div>
           )}
         </div>
       </div>

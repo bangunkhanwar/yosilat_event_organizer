@@ -1,25 +1,66 @@
 ﻿const pool = require('../config/db');
 const { getOwnedEventKontingen } = require('../services/ownership.service');
+const { hitungTotalAtletIds } = require('../services/billing.service');
 
+// GET /api/me/event-kontingen/:ekId/pembayaran - daftar kwitansi/tagihan
 async function getMilikSaya(req, res) {
   const ek = await getOwnedEventKontingen(req.user.id, req.params.ekId);
   if (!ek) return res.status(404).json({ message: 'Data tidak ditemukan.' });
   const { rows } = await pool.query(
-    'SELECT * FROM pembayaran WHERE event_kontingen_id = $1 ORDER BY created_at DESC LIMIT 1',
+    'SELECT * FROM pembayaran WHERE event_kontingen_id = $1 ORDER BY created_at DESC',
     [ek.id]
   );
-  res.json({ pembayaran: rows[0] || null });
+  res.json({ pembayaran: rows });
 }
 
+// POST /api/me/event-kontingen/:ekId/pembayaran - buat tagihan untuk atlet terpilih
+async function buatTagihan(req, res) {
+  const ek = await getOwnedEventKontingen(req.user.id, req.params.ekId);
+  if (!ek) return res.status(404).json({ message: 'Data tidak ditemukan.' });
+
+  const raw = req.body.atletIds;
+  const ids = (Array.isArray(raw) ? raw : [raw]).filter(Boolean);
+  if (ids.length === 0) return res.status(400).json({ message: 'Pilih minimal satu atlet.' });
+
+  const { rows: valid } = await pool.query(
+    'SELECT id FROM atlet WHERE event_kontingen_id = $1 AND pembayaran_id IS NULL AND id = ANY($2::uuid[])',
+    [ek.id, ids]
+  );
+  if (valid.length === 0) return res.status(400).json({ message: 'Atlet terpilih sudah memiliki tagihan atau tidak valid.' });
+
+  const total = await hitungTotalAtletIds(valid.map((r) => r.id));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      "INSERT INTO pembayaran (event_kontingen_id, jumlah_tagihan, status) VALUES ($1,$2,'menunggu_pembayaran') RETURNING *",
+      [ek.id, total]
+    );
+    await client.query(
+      'UPDATE atlet SET pembayaran_id = $1 WHERE id = ANY($2::uuid[]) AND pembayaran_id IS NULL',
+      [rows[0].id, valid.map((r) => r.id)]
+    );
+    await client.query('COMMIT');
+    res.status(201).json({ pembayaran: rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// POST /api/me/event-kontingen/:ekId/pembayaran/:id/bukti-transfer
 async function uploadBukti(req, res) {
   const ek = await getOwnedEventKontingen(req.user.id, req.params.ekId);
   if (!ek) return res.status(404).json({ message: 'Data tidak ditemukan.' });
   if (!req.file) return res.status(400).json({ message: 'File bukti transfer wajib.' });
   const cek = await pool.query(
-    'SELECT * FROM pembayaran WHERE event_kontingen_id = $1 ORDER BY created_at DESC LIMIT 1',
-    [ek.id]
+    'SELECT * FROM pembayaran WHERE id = $1 AND event_kontingen_id = $2',
+    [req.params.id, ek.id]
   );
-  if (cek.rows.length === 0) return res.status(404).json({ message: 'Tagihan belum ada.' });
+  if (cek.rows.length === 0) return res.status(404).json({ message: 'Tagihan tidak ditemukan.' });
   if (cek.rows[0].status === 'selesai') return res.status(409).json({ message: 'Pembayaran sudah diverifikasi.' });
   const url = '/uploads/bukti_transfer/' + req.file.filename;
   const { rows } = await pool.query(
@@ -27,6 +68,33 @@ async function uploadBukti(req, res) {
     [url, cek.rows[0].id]
   );
   res.json({ pembayaran: rows[0] });
+}
+
+// DELETE /api/me/event-kontingen/:ekId/pembayaran/:id - batalkan tagihan yang belum dibayar
+async function hapusTagihan(req, res) {
+  const ek = await getOwnedEventKontingen(req.user.id, req.params.ekId);
+  if (!ek) return res.status(404).json({ message: 'Data tidak ditemukan.' });
+  const cek = await pool.query(
+    'SELECT * FROM pembayaran WHERE id = $1 AND event_kontingen_id = $2',
+    [req.params.id, ek.id]
+  );
+  if (cek.rows.length === 0) return res.status(404).json({ message: 'Tagihan tidak ditemukan.' });
+  if (cek.rows[0].status !== 'menunggu_pembayaran') {
+    return res.status(409).json({ message: 'Hanya tagihan yang belum diunggah buktinya yang bisa dibatalkan.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('UPDATE atlet SET pembayaran_id = NULL WHERE pembayaran_id = $1', [cek.rows[0].id]);
+    await client.query('DELETE FROM pembayaran WHERE id = $1', [cek.rows[0].id]);
+    await client.query('COMMIT');
+    res.status(204).send();
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 async function listAdmin(req, res) {
@@ -54,10 +122,10 @@ async function verifikasi(req, res) {
     );
     if (rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Data tidak ditemukan.' }); }
 
-    if (setuju) {
+    if (!setuju) {
       await client.query(
-        'UPDATE atlet SET pembayaran_id = $1 WHERE event_kontingen_id = $2 AND pembayaran_id IS NULL',
-        [rows[0].id, rows[0].event_kontingen_id]
+        'UPDATE atlet SET pembayaran_id = NULL WHERE pembayaran_id = $1',
+        [rows[0].id]
       );
     }
 
@@ -74,7 +142,9 @@ async function verifikasi(req, res) {
 const asyncHandler = require('../middleware/asyncHandler');
 module.exports = {
   getMilikSaya: asyncHandler(getMilikSaya),
+  buatTagihan: asyncHandler(buatTagihan),
   uploadBukti: asyncHandler(uploadBukti),
+  hapusTagihan: asyncHandler(hapusTagihan),
   listAdmin: asyncHandler(listAdmin),
   verifikasi: asyncHandler(verifikasi),
 };

@@ -21,6 +21,7 @@ router.get('/events/:eventId/kontingen', adminController.listKontingenPerEvent);
 router.get('/event-kontingen/:id', adminController.detailEventKontingen);
 router.get('/events/:id/export', adminController.exportEventExcel);
 router.get('/events/:id/export-template', adminController.exportEventExcelTemplate);
+router.get('/events/:eventId/rekap', adminController.rekapEvent);
 
 // Atlet
 router.put('/atlet/:id/nomor', adminController.setNomorPertandingan);
@@ -52,9 +53,19 @@ router.get(
   adminController.listKategoriJurusPerEvent
 );
 
+router.post(
+  '/master/kategori-jurus',
+  adminController.createKategoriJurus
+);
+
 router.put(
   '/master/kategori-jurus/:id',
   adminController.updateKategoriJurus
+);
+
+router.delete(
+  '/master/kategori-jurus/:id',
+  adminController.deleteKategoriJurus
 );
 
 router.put(
@@ -73,9 +84,19 @@ router.get(
   adminController.listKelasTandingPerEvent
 );
 
+router.post(
+  '/master/kelas-tanding',
+  adminController.createKelasTanding
+);
+
 router.put(
   '/master/kelas-tanding/:id',
   adminController.updateKelasTanding
+);
+
+router.delete(
+  '/master/kelas-tanding/:id',
+  adminController.deleteKelasTanding
 );
 
 router.put(
@@ -107,5 +128,11 @@ router.delete('/official/:id', adminController.deleteOfficial);
 router.get('/atlet-summary', adminController.totalAtlet);
 router.get('/official-summary', adminController.totalOfficial);
 router.get('/official', adminController.listAllOfficial);
+
+// Rekening pembayaran
+router.get('/rekening', adminController.listRekening);
+router.post('/rekening', adminController.createRekening);
+router.put('/rekening/:id', adminController.updateRekening);
+router.delete('/rekening/:id', adminController.deleteRekening);
 
 module.exports = router;

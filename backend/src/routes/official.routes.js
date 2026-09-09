@@ -5,5 +5,6 @@ const { uploadOfficialFoto } = require('../middleware/upload.middleware');
 router.use(requireUser);
 router.get('/', officialController.list);
 router.post('/', uploadOfficialFoto.single('foto'), officialController.create);
+router.put('/:officialId', uploadOfficialFoto.single('foto'), officialController.update);
 router.delete('/:officialId', officialController.remove);
 module.exports = router;

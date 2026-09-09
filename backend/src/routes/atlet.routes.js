@@ -10,10 +10,11 @@ const storage = multer.diskStorage({
 const ALLOWED_MIME = new Set(['image/jpeg','image/png','image/webp','application/pdf']);
 const uploadAtletFiles = multer({
   storage, limits: { fileSize: Number(process.env.MAX_UPLOAD_MB || 5) * 1024 * 1024 },
-  fileFilter: (req, file, cb) => { if (!ALLOWED_MIME.has(file.mimetype)) return cb(new Error('Format tidak didukung.')); cb(null, true); }
+  fileFilter: (req, file, cb) => { if (!ALLOWED_MIME.has(file.mimetype)) return cb(new Error('Format file tidak didukung. Gunakan JPG, PNG, WEBP, atau PDF.')); cb(null, true); }
 }).fields([{ name: 'pas_foto', maxCount:1 }, { name: 'kartu_keluarga', maxCount:1 }, { name: 'ktp', maxCount:1 }]);
 router.use(requireUser);
 router.get('/', atletController.list);
 router.post('/', uploadAtletFiles, atletController.create);
+router.put('/', uploadAtletFiles, atletController.update);
 router.delete('/:atletId', atletController.remove);
 module.exports = router;

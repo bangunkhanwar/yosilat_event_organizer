@@ -1,23 +1,26 @@
 ﻿const pool = require('../config/db');
-async function hitungUlangTagihan(eventKontingenId) {
-  const { rows: totalRows } = await pool.query(
+
+// Hitung total biaya untuk sekumpulan atlet (array id).
+// Dipakai saat membuat tagihan/kwitansi baru.
+async function hitungTotalAtletIds(atletIds) {
+  if (!atletIds || atletIds.length === 0) return 0;
+  const { rows } = await pool.query(
     `
       SELECT
         COALESCE(
           SUM(
             CASE
               WHEN a.jenis_tanding_jurus = 'TANDING'
-              THEN COALESCE(
-                eht.biaya,
-                e.biaya_tanding,
-                0
-              )
+              THEN COALESCE(eht.biaya, e.biaya_tanding, 0)
 
               WHEN a.jenis_tanding_jurus = 'JURUS'
-              THEN COALESCE(
-                ehj.biaya,
-                e.biaya_jurus,
-                0
+              THEN (
+                SELECT COALESCE(SUM(COALESCE(ehj.biaya, e.biaya_jurus, 0)), 0)
+                FROM atlet_jurus aj
+                LEFT JOIN event_harga_jurus ehj
+                  ON ehj.event_id = ek.event_id
+                  AND ehj.kategori_jurus_id = aj.kategori_jurus_id
+                WHERE aj.atlet_id = a.id
               )
 
               ELSE 0
@@ -26,75 +29,56 @@ async function hitungUlangTagihan(eventKontingenId) {
           0
         ) AS total
       FROM atlet a
-
-      JOIN event_kontingen ek
-        ON ek.id = a.event_kontingen_id
-
-      JOIN events e
-        ON e.id = ek.event_id
-
+      JOIN event_kontingen ek ON ek.id = a.event_kontingen_id
+      JOIN events e ON e.id = ek.event_id
       LEFT JOIN event_harga_tanding eht
         ON eht.event_id = ek.event_id
         AND eht.kelas_tanding_id = a.kelas_tanding_id
-
-      LEFT JOIN event_harga_jurus ehj
-        ON ehj.event_id = ek.event_id
-        AND ehj.kategori_jurus_id = a.kategori_jurus_id
-
-      WHERE a.event_kontingen_id = $1
-        AND a.pembayaran_id IS NULL
+      WHERE a.id = ANY($1::uuid[])
     `,
-    [eventKontingenId]
+    [atletIds]
   );
+  return Number(rows[0]?.total || 0);
+}
 
-  const total = Number(totalRows[0]?.total || 0);
-
-  const { rows: pendingRows } = await pool.query(
+// Hitung ulang jumlah tagihan semua kwitansi berstatus "menunggu_pembayaran"
+// milik sebuah kontingen, berdasarkan atlet yang sudah ter-link (pembayaran_id).
+async function hitungUlangTagihan(eventKontingenId) {
+  await pool.query(
     `
-      SELECT id
-      FROM pembayaran
-      WHERE event_kontingen_id = $1
-        AND status = 'menunggu_pembayaran'
+      UPDATE pembayaran p
+      SET jumlah_tagihan = COALESCE((
+        SELECT SUM(
+          CASE
+            WHEN a.jenis_tanding_jurus = 'TANDING'
+            THEN COALESCE(eht.biaya, e.biaya_tanding, 0)
+
+            WHEN a.jenis_tanding_jurus = 'JURUS'
+            THEN (
+              SELECT COALESCE(SUM(COALESCE(ehj.biaya, e.biaya_jurus, 0)), 0)
+              FROM atlet_jurus aj
+              LEFT JOIN event_harga_jurus ehj
+                ON ehj.event_id = ek.event_id
+                AND ehj.kategori_jurus_id = aj.kategori_jurus_id
+              WHERE aj.atlet_id = a.id
+            )
+
+            ELSE 0
+          END
+        )
+        FROM atlet a
+        JOIN event_kontingen ek ON ek.id = a.event_kontingen_id
+        JOIN events e ON e.id = ek.event_id
+        LEFT JOIN event_harga_tanding eht
+          ON eht.event_id = ek.event_id
+          AND eht.kelas_tanding_id = a.kelas_tanding_id
+        WHERE a.pembayaran_id = p.id
+      ), 0)
+      WHERE p.event_kontingen_id = $1
+        AND p.status = 'menunggu_pembayaran'
     `,
     [eventKontingenId]
   );
-
-  if (pendingRows.length > 0) {
-    if (total > 0) {
-      await pool.query(
-        `
-          UPDATE pembayaran
-          SET jumlah_tagihan = $1
-          WHERE id = $2
-        `,
-        [total, pendingRows[0].id]
-      );
-    } else {
-      await pool.query(
-        `
-          DELETE FROM pembayaran
-          WHERE id = $1
-        `,
-        [pendingRows[0].id]
-      );
-    }
-  } else if (total > 0) {
-    await pool.query(
-      `
-        INSERT INTO pembayaran (
-          event_kontingen_id,
-          jumlah_tagihan,
-          status
-        )
-        VALUES (
-          $1,
-          $2,
-          'menunggu_pembayaran'
-        )
-      `,
-      [eventKontingenId, total]
-    );
-  }
 }
 
 async function bisaUbahData(atletId) {
@@ -103,4 +87,4 @@ async function bisaUbahData(atletId) {
   return rows[0].pembayaran_id === null;
 }
 
-module.exports = { hitungUlangTagihan, bisaUbahData };
+module.exports = { hitungUlangTagihan, hitungTotalAtletIds, bisaUbahData };

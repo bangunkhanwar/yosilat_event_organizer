@@ -46,7 +46,7 @@ export default function AdminKontingenDetail() {
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [verifForm, setVerifForm] = useState({ setuju: true, catatan: '' });
+  const [verifForms, setVerifForms] = useState({});
   const [atletVerif, setAtletVerif] = useState({});
   const [nomorInput, setNomorInput] = useState({});
 
@@ -63,10 +63,10 @@ export default function AdminKontingenDetail() {
 
   useEffect(() => { fetchData(); }, [id]);
 
-  const handleVerifikasiPembayaran = async () => {
-    if (!data?.pembayaran) return;
+  const handleVerifikasiPembayaran = async (id) => {
+    const form = verifForms[id] || { setuju: true, catatan: '' };
     try {
-      await api.put(`/admin/pembayaran/${data.pembayaran.id}/verifikasi`, verifForm);
+      await api.put(`/admin/pembayaran/${id}/verifikasi`, form);
       fetchData();
     } catch (err) {
       alert(err.response?.data?.message || 'Gagal verifikasi pembayaran');
@@ -134,82 +134,87 @@ export default function AdminKontingenDetail() {
         <p className="text-white/45 text-sm mb-8">{eventKontingen.alamat} · {eventKontingen.no_telp}</p>
 
         {/* Pembayaran */}
-        {pembayaran && (
+        {pembayaran.length > 0 && (
           <div className="kartu p-5 sm:p-6 mb-6">
             <div className="flex items-center gap-2 mb-4">
               <Wallet size={18} className="text-yosilat-gold" />
-              <h2 className="font-display uppercase text-xl tracking-wide">Pembayaran</h2>
+              <h2 className="font-display uppercase text-xl tracking-wide">Pembayaran ({pembayaran.length} kwitansi)</h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 mb-3">
-              <span className="font-mono text-sm text-white/50">Tagihan</span>
-              <span className="font-display text-2xl text-yosilat-gold">
-                Rp {Number(pembayaran.jumlah_tagihan).toLocaleString()}
-              </span>
-              <span className={`badge ${badgeKelas(pembayaran.status)}`}>{pembayaran.status}</span>
-            </div>
-
-           {pembayaran.bukti_transfer_url && (() => {
-              const isGambar = /\.(jpe?g|png|webp|gif)$/i.test(pembayaran.bukti_transfer_url);
-              return (
-                <a
-                  href={pembayaran.bukti_transfer_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="group inline-flex items-center gap-3 bg-yosilat-surface border border-yosilat-garis rounded-xl p-2.5 pr-4 mb-4 hover:border-yosilat-gold/50 transition-colors"
-                >
-                  {isGambar ? (
-                    <img
-                      src={pembayaran.bukti_transfer_url}
-                      alt="Bukti transfer"
-                      className="w-12 h-12 rounded-lg object-cover border border-yosilat-garis shrink-0"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-lg bg-yosilat-black border border-yosilat-garis flex items-center justify-center shrink-0">
-                      <FileCheck2 size={18} className="text-yosilat-gold/70" />
+            <div className="space-y-3">
+              {pembayaran.map((p) => {
+                const vf = verifForms[p.id] || { setuju: true, catatan: '' };
+                const isGambar = p.bukti_transfer_url && /\.(jpe?g|png|webp|gif)$/i.test(p.bukti_transfer_url);
+                return (
+                  <div key={p.id} className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+                    <div className="flex flex-wrap items-center gap-3 mb-2">
+                      <span className="font-mono text-xs text-white/50">Tagihan</span>
+                      <span className="font-display text-xl text-yosilat-gold">Rp {Number(p.jumlah_tagihan).toLocaleString()}</span>
+                      <span className={`badge ${badgeKelas(p.status)}`}>{p.status}</span>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-white group-hover:text-yosilat-gold transition-colors">Bukti Transfer</p>
-                    <p className="text-xs text-white/40 font-mono">Klik untuk lihat penuh</p>
-                  </div>
-                </a>
-              );
-            })()}
 
-            {pembayaran.status === 'menunggu_konfirmasi' && (
-              <div className="pt-4 border-t border-yosilat-garis flex flex-col sm:flex-row sm:items-end gap-3">
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setVerifForm({ ...verifForm, setuju: true })}
-                    className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
-                      verifForm.setuju ? 'bg-yosilat-hijau/15 border-yosilat-hijau text-yosilat-hijau' : 'bg-yosilat-surface border-yosilat-garis text-white/50'
-                    }`}
-                  >
-                    <Check size={15} /> Setujui
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVerifForm({ ...verifForm, setuju: false })}
-                    className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
-                      !verifForm.setuju ? 'bg-yosilat-merah/15 border-yosilat-merah text-yosilat-merah' : 'bg-yosilat-surface border-yosilat-garis text-white/50'
-                    }`}
-                  >
-                    <XIcon size={15} /> Tolak
-                  </button>
-                </div>
-                <input
-                  placeholder="Catatan admin (opsional)"
-                  className="flex-1 px-4 py-3 rounded-xl bg-yosilat-surface border border-yosilat-garis text-sm text-white placeholder-white/30 focus:outline-none focus:border-yosilat-gold focus:ring-4 focus:ring-yosilat-gold/15"
-                  value={verifForm.catatan}
-                  onChange={(e) => setVerifForm({ ...verifForm, catatan: e.target.value })}
-                />
-                <button onClick={handleVerifikasiPembayaran} className="btn btn-emas shrink-0">
-                  Konfirmasi
-                </button>
-              </div>
-            )}
+                    {p.bukti_transfer_url && (
+                      <a
+                        href={p.bukti_transfer_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="group inline-flex items-center gap-3 bg-yosilat-black/40 border border-yosilat-garis rounded-xl p-2.5 pr-4 mb-3 hover:border-yosilat-gold/50 transition-colors"
+                      >
+                        {isGambar ? (
+                          <img src={p.bukti_transfer_url} alt="Bukti transfer" className="w-12 h-12 rounded-lg object-cover border border-yosilat-garis shrink-0" />
+                        ) : (
+                          <div className="w-12 h-12 rounded-lg bg-yosilat-black border border-yosilat-garis flex items-center justify-center shrink-0">
+                            <FileCheck2 size={18} className="text-yosilat-gold/70" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-white group-hover:text-yosilat-gold transition-colors">Bukti Transfer</p>
+                          <p className="text-xs text-white/40 font-mono">Klik untuk lihat penuh</p>
+                        </div>
+                      </a>
+                    )}
+
+                    {p.status === 'menunggu_konfirmasi' && (
+                      <div className="pt-3 border-t border-yosilat-garis flex flex-col sm:flex-row sm:items-end gap-3">
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setVerifForms({ ...verifForms, [p.id]: { ...vf, setuju: true } })}
+                            className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
+                              vf.setuju ? 'bg-yosilat-hijau/15 border-yosilat-hijau text-yosilat-hijau' : 'bg-yosilat-surface border-yosilat-garis text-white/50'
+                            }`}
+                          >
+                            <Check size={15} /> Setujui
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVerifForms({ ...verifForms, [p.id]: { ...vf, setuju: false } })}
+                            className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold border transition-colors ${
+                              !vf.setuju ? 'bg-yosilat-merah/15 border-yosilat-merah text-yosilat-merah' : 'bg-yosilat-surface border-yosilat-garis text-white/50'
+                            }`}
+                          >
+                            <XIcon size={15} /> Tolak
+                          </button>
+                        </div>
+                        <input
+                          placeholder="Catatan admin (opsional)"
+                          className="flex-1 px-4 py-3 rounded-xl bg-yosilat-surface border border-yosilat-garis text-sm text-white placeholder-white/30 focus:outline-none focus:border-yosilat-gold focus:ring-4 focus:ring-yosilat-gold/15"
+                          value={vf.catatan}
+                          onChange={(e) => setVerifForms({ ...verifForms, [p.id]: { ...vf, catatan: e.target.value } })}
+                        />
+                        <button onClick={() => handleVerifikasiPembayaran(p.id)} className="btn btn-emas shrink-0">
+                          Konfirmasi
+                        </button>
+                      </div>
+                    )}
+
+                    {p.status === 'ditolak' && p.catatan_admin && (
+                      <p className="text-xs text-yosilat-merah pt-2 border-t border-yosilat-garis">Catatan: {p.catatan_admin}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

@@ -4,5 +4,7 @@ const { requireUser } = require('../middleware/auth.middleware');
 const { uploadBuktiTransfer } = require('../middleware/upload.middleware');
 router.use(requireUser);
 router.get('/', pembayaranController.getMilikSaya);
-router.post('/bukti-transfer', uploadBuktiTransfer.single('bukti_transfer'), pembayaranController.uploadBukti);
+router.post('/', pembayaranController.buatTagihan);
+router.post('/:id/bukti-transfer', uploadBuktiTransfer.single('bukti_transfer'), pembayaranController.uploadBukti);
+router.delete('/:id', pembayaranController.hapusTagihan);
 module.exports = router;

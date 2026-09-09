@@ -1,7 +1,17 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Calendar, MapPin, Trophy } from 'lucide-react';
+import api from '../api/client';
 
 export default function Landing() {
+  const [events, setEvents] = useState([]);
+
+  useEffect(() => {
+    api.get('/events')
+      .then((res) => setEvents(res.data.events || []))
+      .catch(() => setEvents([]));
+  }, []);
+
   return (
     <div className="relative min-h-screen bg-yosilat-black text-white overflow-hidden flex flex-col">
       {/* backdrop */}
@@ -80,6 +90,54 @@ export default function Landing() {
           </Link>
         </div>
       </main>
+
+      {/* Event Tersedia */}
+      <section className="relative z-10 px-4 sm:px-12 pb-20 max-w-5xl mx-auto w-full">
+        <div className="text-center mb-8">
+          <p className="font-mono text-[11px] tracking-[1.5px] uppercase text-yosilat-gold/60 mb-2">Kompetisi</p>
+          <h2 className="font-display uppercase text-2xl sm:text-4xl tracking-wide">Event Tersedia</h2>
+        </div>
+
+        {events.length === 0 ? (
+          <div className="kartu p-8 text-center">
+            <Trophy size={28} className="text-yosilat-gold/50 mx-auto mb-3" />
+            <p className="text-white/40 text-sm">Belum ada event yang dibuka. Pantau terus halaman ini.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {events.map((ev) => (
+              <div key={ev.id} className="kartu p-5 sm:p-6 flex flex-col gap-4 hover:border-yosilat-gold/40 transition-colors">
+                <div>
+                  <h3 className="font-display uppercase text-lg sm:text-xl tracking-wide text-yosilat-gold">{ev.nama}</h3>
+                  {ev.deskripsi && <p className="text-white/50 text-sm mt-2 line-clamp-3">{ev.deskripsi}</p>}
+                </div>
+
+                <div className="space-y-1.5 text-sm text-white/60">
+                  {ev.lokasi && (
+                    <p className="flex items-center gap-2"><MapPin size={14} className="text-white/30" /> {ev.lokasi}</p>
+                  )}
+                  {(ev.tanggal_mulai || ev.tanggal_selesai) && (
+                    <p className="flex items-center gap-2">
+                      <Calendar size={14} className="text-white/30" />
+                      {ev.tanggal_mulai ? ev.tanggal_mulai.slice(0, 10) : ''}
+                      {ev.tanggal_selesai ? ` — ${ev.tanggal_selesai.slice(0, 10)}` : ''}
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-yosilat-garis flex items-center justify-end">
+                  <Link
+                    to="/login"
+                    className="inline-flex items-center gap-1.5 text-sm font-bold text-yosilat-gold hover:text-white transition-colors"
+                  >
+                    Daftar Sekarang <ArrowRight size={15} />
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
