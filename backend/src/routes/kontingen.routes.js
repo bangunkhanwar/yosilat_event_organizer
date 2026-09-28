@@ -1,5 +1,6 @@
 ﻿const express = require('express'); const router = express.Router();
 const kontingenController = require('../controllers/kontingen.controller');
+const pembayaranController = require('../controllers/pembayaran.controller');
 const { requireUser } = require('../middleware/auth.middleware');
 router.use(requireUser);
 router.get('/kontingen', kontingenController.getMilikSaya);
@@ -8,4 +9,5 @@ router.put('/kontingen', kontingenController.edit);
 router.delete('/kontingen', kontingenController.hapus);
 router.post('/kontingen/daftar-event', kontingenController.daftarEvent);
 router.get('/event-kontingen', kontingenController.listEventSaya);
+router.get('/pembayaran/:id/kwitansi', pembayaranController.getKwitansiUser);
 module.exports = router;

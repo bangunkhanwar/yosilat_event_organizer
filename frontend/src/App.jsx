@@ -7,6 +7,7 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import EventDetail from './pages/EventDetail';
+import Kwitansi from './pages/Kwitansi';
 import AdminLogin from './pages/AdminLogin';
 import AdminDashboard from './pages/AdminDashboard';   // ← cukup satu kali
 import AdminEventDetail from './pages/AdminEventDetail';
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
         <Route path="/event/:ekId" element={<ProtectedRoute><EventDetail /></ProtectedRoute>} />
+        <Route path="/kwitansi/:pembayaranId" element={<ProtectedRoute><Kwitansi /></ProtectedRoute>} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/dashboard" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
         <Route path="/admin/event/:eventId" element={<AdminRoute><AdminEventDetail /></AdminRoute>} />

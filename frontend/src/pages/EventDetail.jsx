@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import {
   ArrowLeft, Wallet, Users, ShieldCheck, Plus, ChevronDown,
-  Trash2, UploadCloud, FileCheck2, Pencil, X,
+  Trash2, UploadCloud, FileCheck2, Pencil, X, BarChart3,
 } from 'lucide-react';
 
 const badgeKelas = (status) => {
@@ -400,6 +400,30 @@ export default function EventDetail() {
           </div>
         )}
 
+        {/* Rekap Pendaftaran */}
+        <div className="kartu p-5 sm:p-6 mb-6">
+          <div className="flex items-center gap-2 mb-4">
+            <BarChart3 size={18} className="text-yosilat-gold" />
+            <h2 className="font-display uppercase text-xl tracking-wide">Rekap Pendaftaran</h2>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+              <p className="text-2xl font-bold text-white">{atletGroups.length}</p>
+              <p className="text-[10px] text-white/50 font-mono uppercase">Atlet</p>
+            </div>
+            <div className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4">
+              <p className="text-2xl font-bold text-white">{officialList.length}</p>
+              <p className="text-[10px] text-white/50 font-mono uppercase">Official</p>
+            </div>
+            <div className="bg-yosilat-surface border border-yosilat-garis rounded-xl p-4 col-span-2">
+              <p className="text-lg font-bold text-yosilat-gold">
+                Rp {pembayaranList.filter(p => p.status !== 'ditolak').reduce((s, p) => s + Number(p.jumlah_tagihan || 0), 0).toLocaleString()}
+              </p>
+              <p className="text-[10px] text-white/50 font-mono uppercase">Total Tagihan</p>
+            </div>
+          </div>
+        </div>
+
         {/* Pembayaran */}
         <div className="kartu p-5 sm:p-6 mb-6">
           <div className="flex items-center gap-2 mb-4">
@@ -478,7 +502,12 @@ export default function EventDetail() {
                     <p className="text-xs text-white/40 pt-2 border-t border-yosilat-garis">Menunggu verifikasi admin.</p>
                   )}
                   {p.status === 'selesai' && (
-                    <p className="text-xs text-yosilat-hijau pt-2 border-t border-yosilat-garis">Pembayaran diverifikasi.</p>
+                    <div className="text-xs text-yosilat-hijau pt-2 border-t border-yosilat-garis flex items-center justify-between gap-2">
+                      <span>Pembayaran diverifikasi.{p.nomor_kwitansi ? ` No. Kwitansi: ${p.nomor_kwitansi}` : ''}</span>
+                      {p.nomor_kwitansi && (
+                        <button onClick={() => navigate(`/kwitansi/${p.id}`)} className="btn btn-garis btn-kecil">Lihat Kwitansi</button>
+                      )}
+                    </div>
                   )}
                   {p.status === 'ditolak' && (
                     <p className="text-xs text-yosilat-merah pt-2 border-t border-yosilat-garis">

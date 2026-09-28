@@ -30,6 +30,7 @@ router.put('/atlet/:id/verifikasi', adminController.verifikasiAtlet);
 // Pembayaran
 router.get('/pembayaran', pembayaranController.listAdmin);
 router.put('/pembayaran/:id/verifikasi', pembayaranController.verifikasi);
+router.get('/pembayaran/:id/kwitansi', pembayaranController.getKwitansiAdmin);
 
 // Master data lama
 router.get(

@@ -7,7 +7,7 @@ function errorHandler(err, req, res, next) {
   if (err.code === '23503') return res.status(400).json({ message: 'Referensi data tidak valid.' });
   if (err.code === '23514') return res.status(400).json({ message: 'Data tidak sesuai aturan.' });
   const status = err.status || 500;
-  const message = status === 500 ? 'Terjadi kesalahan pada server.' : err.message;
+  const message = err.message || 'Terjadi kesalahan pada server.';
   res.status(status).json({ message });
 }
 module.exports = errorHandler;

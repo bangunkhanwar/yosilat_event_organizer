@@ -151,6 +151,10 @@ export default function AdminKontingenDetail() {
                       <span className="font-mono text-xs text-white/50">Tagihan</span>
                       <span className="font-display text-xl text-yosilat-gold">Rp {Number(p.jumlah_tagihan).toLocaleString()}</span>
                       <span className={`badge ${badgeKelas(p.status)}`}>{p.status}</span>
+                      {p.nomor_kwitansi && <span className="font-mono text-xs text-white/50">Kwitansi: {p.nomor_kwitansi}</span>}
+                      {p.nomor_kwitansi && (
+                        <button onClick={() => navigate(`/kwitansi/${p.id}`)} className="btn btn-garis btn-kecil">Lihat Kwitansi</button>
+                      )}
                     </div>
 
                     {p.bukti_transfer_url && (
