@@ -37,10 +37,10 @@
   .badge-valid   { @apply bg-yosilat-hijau/15 text-yosilat-hijau; }
   .badge-ditolak { @apply bg-yosilat-merah/15 text-yosilat-merah; }
 
-  .field label {
+  :where(.field) label {
     @apply block text-xs font-bold mb-1.5 text-white/70 tracking-wide;
   }
- .field input,
+ .field input:not([type='checkbox']):not([type='radio']),
   .field select,
   .field textarea {
     @apply w-full px-4 py-3.5 border border-yosilat-garis rounded-xl bg-yosilat-surface text-sm text-white placeholder-white/30 transition-colors focus:outline-none focus:border-yosilat-gold focus:ring-4 focus:ring-yosilat-gold/15;

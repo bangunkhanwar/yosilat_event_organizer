@@ -1,4 +1,7 @@
-﻿const { Pool } = require('pg');
+﻿const { Pool, types } = require('pg');
+
+// tanggal PostgreSQL sebagai YYYY-MM-DD.
+types.setTypeParser(1082, (value) => value);
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: process.env.DB_PORT || 5432,

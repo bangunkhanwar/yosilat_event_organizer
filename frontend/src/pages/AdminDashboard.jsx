@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
+import JurusPicker from '../components/JurusPicker';
 import { useAuth } from '../context/AuthContext';
 
 
@@ -763,6 +764,11 @@ function AtletTab() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
+      if (!editingId && selectedEKs.length !== 1) {
+        alert('Pilih tepat satu kontingen sebelum menambah atlet.');
+        return;
+      }
+
       const payload = { ...form, event_kontingen_id: selectedEKs[0] };
       if (editingId) await api.put(`/admin/atlet/${editingId}`, payload);
       else await api.post('/admin/atlet', payload);
@@ -777,7 +783,7 @@ function AtletTab() {
   const handleEdit = (a) => {
     setForm({
       nama_lengkap: a.nama_lengkap, nik: a.nik, jenis_kelamin: a.jenis_kelamin,
-      tempat_lahir: a.tempat_lahir, tanggal_lahir: a.tanggal_lahir,
+      tempat_lahir: a.tempat_lahir, tanggal_lahir: (a.tanggal_lahir || '').slice(0, 10),
       tinggi_badan: a.tinggi_badan, berat_badan: a.berat_badan,
       no_telp: a.no_telp || '', email: a.email || '', daftar: a.daftar,
       jenis_tanding_jurus: a.jenis_tanding_jurus,
@@ -815,6 +821,11 @@ function AtletTab() {
           />
           <button
             onClick={() => {
+              if (selectedEKs.length !== 1) {
+                alert('Pilih tepat satu kontingen sebelum menambah atlet.');
+                return;
+              }
+
               setShowForm(true); setEditingId(null);
               setForm({
                 nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
@@ -848,29 +859,14 @@ function AtletTab() {
               <div className="field"><label>Kategori Daftar</label><select value={form.daftar} onChange={(e) => setForm({ ...form, daftar: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="PEMULA">Pemula</option><option value="PRESTASI">Prestasi</option></select></div>
               <div className="field"><label>Tanding/Jurus</label><select value={form.jenis_tanding_jurus} onChange={(e) => setForm({ ...form, jenis_tanding_jurus: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="TANDING">Tanding</option><option value="JURUS">Jurus</option></select></div>
               {form.jenis_tanding_jurus === 'JURUS' && (
-                <div className="field sm:col-span-2">
-                  <div className="flex items-center justify-between mb-2">
-                    <label>Kategori Jurus</label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-sm font-bold text-yosilat-gold select-none">
-                      <input type="checkbox" checked={semuaJurusAdminDipilih} onChange={togglePilihSemuaJurusAdmin} className="accent-yosilat-gold w-4 h-4" />
-                      Pilih Semua
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                    {kategoriJurusList.map((j) => {
-                      const checked = (form.kategori_jurus_id || []).includes(j.id);
-                      return (
-                        <label key={j.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-colors select-none ${checked ? 'border-yosilat-gold/60 bg-yosilat-gold/10' : 'border-white/10 bg-yosilat-black hover:border-yosilat-gold/40'}`}>
-                          <input type="checkbox" checked={checked} onChange={() => toggleJurusAdmin(j.id)} className="accent-yosilat-gold shrink-0 w-4 h-4" />
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-sm text-white/90 truncate">{j.nama}</span>
-                            <span className="block text-xs font-mono text-yosilat-gold/70">Rp {Number(j.biaya).toLocaleString()}</span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+                <JurusPicker
+                  options={kategoriJurusList}
+                  value={form.kategori_jurus_id || []}
+                  onChange={(ids) => setForm((prev) => ({
+                    ...prev,
+                    kategori_jurus_id: ids,
+                  }))}
+                />
               )}
               <div className="sm:col-span-2 flex gap-3 mt-2">
                 <button type="submit" className="btn btn-emas flex-1">Simpan</button>
@@ -976,7 +972,7 @@ function OfficialTab() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const payload = { ...form, event_kontingen_id: selectedEKs[0] };
+    const payload = { ...form, event_kontingen_id: selectedEKs[0] };
       if (editingId) await api.put(`/admin/official/${editingId}`, payload);
       else await api.post('/admin/official', payload);
       fetchOfficial();

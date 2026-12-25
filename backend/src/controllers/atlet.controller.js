@@ -108,7 +108,16 @@ async function update(req, res) {
       [id, ek.id]
     );
     if (cek.rows.length === 0) return res.status(404).json({ message: 'Atlet tidak ditemukan.' });
-    if (!(await bisaUbahData(id))) return res.status(409).json({ message: 'Atlet sudah termasuk pembayaran terverifikasi, tidak bisa diubah.' });
+    const tagihan = await pool.query(
+      'SELECT p.status FROM pembayaran p JOIN atlet a ON a.pembayaran_id = p.id WHERE a.id = $1',
+      [id]
+    );
+
+    if (tagihan.rows.length && tagihan.rows[0].status !== 'menunggu_pembayaran') {
+      return res.status(409).json({
+        message: 'Edit dikunci karena pembayaran menunggu konfirmasi atau sudah selesai.',
+      });
+    }
     atletRows.push(cek.rows[0]);
   }
 

@@ -24,7 +24,13 @@ async function klasifikasikanTanding({ tanggalLahir, tanggalAcuanEvent, gender, 
   const kategoriUsia = await cariKategoriUsia(usiaDesimal);
   if (!kategoriUsia) return { kategoriUsia: null, kelasTanding: null, error: 'Usia atlet tidak masuk kategori usia manapun.' };
   const kelasTanding = await cariKelasTanding(kategoriUsia.id, gender, beratBadan);
-  if (!kelasTanding) return { kategoriUsia, kelasTanding: null, error: 'Tidak ditemukan kelas tanding.' };
+  if (!kelasTanding) {
+    return {
+      kategoriUsia,
+      kelasTanding: null,
+      error: `Kelas tanding untuk ${kategoriUsia.nama}, ${gender}, berat ${beratBadan} kg belum tersedia di master.`,
+    };
+  }
   return { kategoriUsia, kelasTanding, error: null };
 }
 async function klasifikasikanUsiaSaja({ tanggalLahir, tanggalAcuanEvent }) {

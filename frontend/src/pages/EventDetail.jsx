@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client';
+import JurusPicker from '../components/JurusPicker';
+import AtletSelect from '../components/AtletSelect';
 import {
   ArrowLeft, Wallet, Users, ShieldCheck, Plus, ChevronDown,
   Trash2, UploadCloud, FileCheck2, Pencil, X, BarChart3,
@@ -307,7 +309,10 @@ export default function EventDetail() {
       } else {
         acc[key].ids.push(a.id);
         acc[key].jenisGabungan.push(a.jenis_tanding_jurus);
-        if (a.kode_kelas) acc[key].kode_kelas = a.kode_kelas;
+        if (a.kode_kelas) {
+          acc[key].kode_kelas = a.kode_kelas;
+          acc[key].kelas_tanding_id = a.kelas_tanding_id;
+        }
         if (a.kategori_jurus_nama) acc[key].kategori_jurus_nama = a.kategori_jurus_nama;
         acc[key].sudahBayar = acc[key].sudahBayar && !!a.pembayaran_id;
       }
@@ -581,12 +586,17 @@ export default function EventDetail() {
                   <h3 className="font-display uppercase text-lg tracking-wide text-yosilat-gold">{editingAtletIds ? 'Edit Atlet' : 'Tambah Atlet'}</h3>
                   <button type="button" onClick={() => { setShowAtletForm(false); setEditingAtletIds(null); }} className="text-white/50 hover:text-white transition-colors"><X size={20} /></button>
                 </div>
+                {error && (
+                  <p role="alert" className="text-yosilat-merah text-sm mb-3">
+                    {error}
+                  </p>
+                )}
                 <form onSubmit={(e) => (editingAtletIds ? updateAtlet(e) : tambahAtlet(e))} className="grid grid-cols-1 sm:grid-cols-2 gap-4 field max-h-[70vh] overflow-y-auto pr-1">
               <div><label>Nama Lengkap</label><input required value={atletForm.nama_lengkap} onChange={e => setAtletForm({...atletForm, nama_lengkap: e.target.value})} /></div>
               <div><label>NIK</label><input required value={atletForm.nik} onChange={e => setAtletForm({...atletForm, nik: e.target.value})} /></div>
               <div>
                 <label>Jenis Kelamin</label>
-                <select value={atletForm.jenis_kelamin} onChange={e => setAtletForm({...atletForm, jenis_kelamin: e.target.value})}>
+                <select value={atletForm.jenis_kelamin} onChange={e => setAtletForm({...atletForm, jenis_kelamin: e.target.value, kelas_tanding_id: ''})}>
                   <option value="PUTRA">Putra</option>
                   <option value="PUTRI">Putri</option>
                 </select>
@@ -604,17 +614,28 @@ export default function EventDetail() {
                   <option value="PRESTASI">Prestasi</option>
                 </select>
               </div>
-              {!editingAtletIds && (
-                <div>
-                  <label>Kategori Usia</label>
-                  <select value={atletForm.kategori_usia_id} onChange={e => setAtletForm({...atletForm, kategori_usia_id: e.target.value})}>
-                    <option value="">-- Pilih Kategori Usia --</option>
-                    {kategoriUsiaList.map(u => (
-                      <option key={u.id} value={u.id}>{u.nama} ({u.usia_min}–{u.usia_maks} th)</option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <div className="sm:col-span-2">
+                <AtletSelect
+                  id="atlet-kategori-usia"
+                  label="Kategori Usia"
+                  value={atletForm.kategori_usia_id}
+                  onChange={(value) => setAtletForm((prev) => ({
+                    ...prev,
+                    kategori_usia_id: value,
+                    kelas_tanding_id: '',
+                  }))}
+                  options={kategoriUsiaList.map((u) => ({
+                    value: u.id,
+                    label: u.nama,
+                    description: `${Number(u.usia_min)}–${Number(u.usia_maks)} tahun`,
+                  }))}
+                  placeholder="Pilih atau cari kategori usia..."
+                  disabled={Boolean(editingAtletIds)}
+                  hint={editingAtletIds
+                    ? 'Kategori usia dihitung kembali saat data disimpan.'
+                    : 'Pilih kategori usia untuk memfilter kelas tanding.'}
+                />
+              </div>
 
               {editingAtletIds && (
                 <div className="sm:col-span-2 text-xs text-white/50 bg-yosilat-surface border border-yosilat-garis rounded-lg p-3">
@@ -646,44 +667,43 @@ export default function EventDetail() {
               </div>
               )}
 
-              {!editingAtletIds && isTanding && (
+              {isTanding && (
                 <div className="sm:col-span-2">
-                  <label>Kelas Tanding</label>
-                  <select value={atletForm.kelas_tanding_id} onChange={(e) => setAtletForm({ ...atletForm, kelas_tanding_id: e.target.value })}>
-                    <option value="">-- Pilih Kelas --</option>
-                    {filteredKelas.map(k => (
-                      <option key={k.id} value={k.id}>
-                        {k.kode_kelas} ({k.bb_min}–{k.bb_max} kg) — Rp {Number(k.biaya).toLocaleString()}
-                      </option>
-                    ))}
-                  </select>
+                  <AtletSelect
+                    id="atlet-kelas-tanding"
+                    label="Kelas Tanding"
+                    value={atletForm.kelas_tanding_id}
+                    onChange={(value) => setAtletForm((prev) => ({
+                      ...prev,
+                      kelas_tanding_id: value,
+                    }))}
+                    options={filteredKelas.map((k) => ({
+                      value: k.id,
+                      label: k.kode_kelas,
+                      description: `${Number(k.bb_min)}–${Number(k.bb_max)} kg`,
+                    }))}
+                    placeholder="Pilih atau cari kelas tanding..."
+                    disabled={
+                      Boolean(editingAtletIds) || !atletForm.kategori_usia_id
+                    }
+                    hint={editingAtletIds
+                      ? 'Kelas dihitung kembali sesuai usia, jenis kelamin, dan berat badan saat disimpan.'
+                      : !atletForm.kategori_usia_id
+                        ? 'Pilih kategori usia terlebih dahulu.'
+                        : ''}
+                  />
                 </div>
               )}
 
               {!editingAtletIds && isJurus && (
-                <div className="sm:col-span-2">
-                  <div className="flex items-center justify-between mb-2">
-                    <label>Kategori Jurus</label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-sm font-bold text-yosilat-gold select-none">
-                      <input type="checkbox" checked={semuaJurusDipilih} onChange={togglePilihSemuaJurus} className="accent-yosilat-gold w-4 h-4" />
-                      Pilih Semua
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                    {kategoriJurusList.map(j => {
-                      const checked = (atletForm.kategori_jurus_id || []).includes(j.id);
-                      return (
-                        <label key={j.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 cursor-pointer transition-colors select-none ${checked ? 'border-yosilat-gold/60 bg-yosilat-gold/10' : 'border-yosilat-garis bg-yosilat-surface hover:border-yosilat-gold/40'}`}>
-                          <input type="checkbox" checked={checked} onChange={() => toggleJurus(j.id)} className="accent-yosilat-gold shrink-0 w-4 h-4" />
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-sm text-white/90 truncate">{j.nama}</span>
-                            <span className="block text-xs font-mono text-yosilat-gold/70">Rp {Number(j.biaya).toLocaleString()}</span>
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
+                <JurusPicker
+                  options={kategoriJurusList}
+                  value={atletForm.kategori_jurus_id || []}
+                  onChange={(ids) => setAtletForm((prev) => ({
+                    ...prev,
+                    kategori_jurus_id: ids,
+                  }))}
+                />
               )}
 
               <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 mt-1">

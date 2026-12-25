@@ -1,4 +1,71 @@
 ﻿const pool = require('../config/db');
+const {
+  klasifikasikanTanding,
+  klasifikasikanUsiaSaja,
+} = require('../services/klasifikasi.service');
+
+async function siapkanAtletAdmin(req) {
+  const gagal = (status, message) => {
+    throw Object.assign(new Error(message), { status });
+  };
+
+  let current = null;
+  if (req.params.id) {
+    const result = await pool.query('SELECT * FROM atlet WHERE id = $1', [req.params.id]);
+    current = result.rows[0];
+    if (!current) gagal(404, 'Atlet tidak ditemukan.');
+  }
+
+  const data = { ...current, ...req.body };
+  data.event_kontingen_id = current?.event_kontingen_id || data.event_kontingen_id;
+  if (!data.event_kontingen_id) gagal(400, 'Pilih kontingen peserta event.');
+  if (!['PUTRA', 'PUTRI'].includes(data.jenis_kelamin)) gagal(400, 'Jenis kelamin tidak valid.');
+  if (!['PEMULA', 'PRESTASI'].includes(data.daftar)) gagal(400, 'Kategori daftar tidak valid.');
+  if (!['TANDING', 'JURUS'].includes(data.jenis_tanding_jurus)) gagal(400, 'Pilih Tanding atau Jurus.');
+
+  const event = await pool.query(
+    'SELECT e.tanggal_mulai FROM event_kontingen ek JOIN events e ON e.id = ek.event_id WHERE ek.id = $1',
+    [data.event_kontingen_id]
+  );
+  if (!event.rows.length) gagal(404, 'Kontingen peserta event tidak ditemukan.');
+
+  const params = {
+    tanggalLahir: data.tanggal_lahir,
+    tanggalAcuanEvent: event.rows[0].tanggal_mulai || new Date().toISOString().slice(0, 10),
+    gender: data.jenis_kelamin,
+    beratBadan: Number(data.berat_badan),
+  };
+  const tanding = data.jenis_tanding_jurus === 'TANDING';
+  const hasil = tanding
+    ? await klasifikasikanTanding(params)
+    : await klasifikasikanUsiaSaja(params);
+  if (hasil.error) gagal(422, hasil.error);
+
+  data.kategori_usia_id = hasil.kategoriUsia.id;
+  data.kelas_tanding_id = tanding ? hasil.kelasTanding.id : null;
+
+  let jurus = req.body.kategori_jurus_id;
+  if (!tanding && jurus === undefined && current?.jenis_tanding_jurus === 'JURUS') {
+    const result = await pool.query(
+      'SELECT kategori_jurus_id FROM atlet_jurus WHERE atlet_id = $1',
+      [current.id]
+    );
+    jurus = result.rows.length
+      ? result.rows.map((row) => row.kategori_jurus_id)
+      : current.kategori_jurus_id;
+  }
+
+  const list = Array.isArray(jurus) ? jurus : (jurus ? [jurus] : []);
+  data.kategori_jurus_id = tanding
+    ? []
+    : [...new Set(list.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+
+  if (!tanding && !data.kategori_jurus_id.length) {
+    gagal(400, 'Pilih minimal satu kategori jurus.');
+  }
+
+  return data;
+}
 const { buatWorkbookAtletEvent, buatWorkbookAtletEventTemplate } = require('../services/export.service');
 const { hitungUlangTagihan } = require('../services/billing.service');
 
@@ -1260,35 +1327,66 @@ async function deleteKontingen(req, res) {
 
 /** POST /api/admin/kontingen - admin tambah kontingen (perlu user_id) */
 async function createKontingen(req, res) {
+  const email = String(req.body.email || '').trim();
   const { user_id, nama_kontingen, no_telp, alamat } = req.body;
-  if (!user_id) return res.status(400).json({ message: 'user_id wajib diisi.' });
-  if (!nama_kontingen || !no_telp || !alamat) {
-    return res.status(400).json({ message: 'Nama kontingen, no telepon, dan alamat wajib diisi.' });
+
+  if (!email && !user_id) {
+    return res.status(400).json({ message: 'Email pemilik wajib diisi.' });
+  }
+  if (!nama_kontingen?.trim() || !no_telp?.trim() || !alamat?.trim()) {
+    return res.status(400).json({
+      message: 'Nama kontingen, telepon, dan alamat wajib diisi.',
+    });
   }
 
-  // Pastikan user_id valid (ada di tabel users)
-  const userCheck = await pool.query('SELECT id FROM users WHERE id = $1', [user_id]);
-  if (userCheck.rows.length === 0) {
-    return res.status(400).json({ message: 'User tidak ditemukan.' });
+  const userCheck = email
+    ? await pool.query(
+        'SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)',
+        [email]
+      )
+    : await pool.query(
+        'SELECT id, email FROM users WHERE id = $1',
+        [user_id]
+      );
+
+  if (!userCheck.rows.length) {
+    return res.status(400).json({
+      message: 'Pemilik harus login Google terlebih dahulu dengan email tersebut.',
+    });
+  }
+  if (userCheck.rows.length > 1) {
+    return res.status(409).json({
+      message: 'Email terhubung ke beberapa user. Periksa data users.',
+    });
   }
 
-  // Cek duplikat kontingen untuk user ini
-  const existing = await pool.query('SELECT id FROM kontingen WHERE user_id = $1', [user_id]);
-  if (existing.rows.length > 0) {
-    return res.status(409).json({ message: 'User ini sudah memiliki kontingen.' });
+  const owner = userCheck.rows[0];
+  const existing = await pool.query(
+    'SELECT id FROM kontingen WHERE user_id = $1',
+    [owner.id]
+  );
+
+  if (existing.rows.length) {
+    return res.status(409).json({
+      message: 'User ini sudah memiliki kontingen.',
+    });
   }
 
   const { rows } = await pool.query(
     'INSERT INTO kontingen (user_id, nama_kontingen, no_telp, alamat) VALUES ($1,$2,$3,$4) RETURNING *',
-    [user_id, nama_kontingen, no_telp, alamat]
+    [owner.id, nama_kontingen.trim(), no_telp.trim(), alamat.trim()]
   );
-  res.status(201).json({ kontingen: rows[0] });
+
+  res.status(201).json({
+    kontingen: { ...rows[0], user_email: owner.email },
+  });
 }
 
 // ========== CRUD ATLET (ADMIN) ==========
 
 /** POST /api/admin/atlet - admin tambah atlet (perlu event_kontingen_id) */
 async function createAtlet(req, res) {
+  req.body = await siapkanAtletAdmin(req);
   const {
     event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
     tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus,
@@ -1339,6 +1437,7 @@ async function createAtlet(req, res) {
 
 /** PUT /api/admin/atlet/:id - update atlet oleh admin */
 async function updateAtlet(req, res) {
+  req.body = await siapkanAtletAdmin(req);
   const { nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus, kategori_usia_id, kelas_tanding_id, kategori_jurus_id } = req.body;
 
   // Normalisasi multi-jurus: satu nilai utama + daftar id (null = tidak disentuh)
@@ -1368,8 +1467,8 @@ async function updateAtlet(req, res) {
          daftar = COALESCE($10, daftar),
          jenis_tanding_jurus = COALESCE($11, jenis_tanding_jurus),
          kategori_usia_id = COALESCE($12, kategori_usia_id),
-         kelas_tanding_id = COALESCE($13, kelas_tanding_id),
-         kategori_jurus_id = COALESCE($14, kategori_jurus_id)
+         kelas_tanding_id = $13,
+         kategori_jurus_id = $14
        WHERE id = $15 RETURNING *`,
       [nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus, kategori_usia_id, kelas_tanding_id, kategoriJurusId, req.params.id]
     );
