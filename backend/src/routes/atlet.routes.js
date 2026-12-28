@@ -1,6 +1,7 @@
 ﻿const express = require('express'); const router = express.Router({ mergeParams: true });
 const atletController = require('../controllers/atlet.controller');
 const { requireUser } = require('../middleware/auth.middleware');
+const cekPendaftaranDibuka = require('../middleware/pendaftaran.middleware');
 const multer = require('multer'); const path = require('path'); const crypto = require('crypto');
 const UPLOAD_ROOT = path.join(__dirname, '..', '..', 'uploads');
 const storage = multer.diskStorage({
@@ -14,7 +15,13 @@ const uploadAtletFiles = multer({
 }).fields([{ name: 'pas_foto', maxCount:1 }, { name: 'kartu_keluarga', maxCount:1 }, { name: 'ktp', maxCount:1 }]);
 router.use(requireUser);
 router.get('/', atletController.list);
-router.post('/', uploadAtletFiles, atletController.create);
+router.post(
+  '/',
+  cekPendaftaranDibuka,
+  uploadAtletFiles,
+  cekPendaftaranDibuka,
+  atletController.create
+);
 router.put('/', uploadAtletFiles, atletController.update);
 router.delete('/:atletId', atletController.remove);
 module.exports = router;

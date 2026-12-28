@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
+import EventGallery from '../components/EventGallery';
 import { useAuth } from '../context/AuthContext';
 import { LogOut, MapPin, Calendar, Users, ChevronRight, ShieldCheck, CalendarX } from 'lucide-react';
 
@@ -19,6 +20,8 @@ export default function Dashboard() {
   const [kontingen, setKontingen] = useState(null);
   const [form, setForm] = useState({ nama_kontingen: '', no_telp: '', alamat: '' });
   const [events, setEvents] = useState([]);
+  const [eventsSelesai, setEventsSelesai] = useState([]);
+  const [mendaftarId, setMendaftarId] = useState(null);
   const [eventKontingen, setEventKontingen] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -32,7 +35,8 @@ export default function Dashboard() {
         api.get('/events'),
       ]);
       setKontingen(kRes.data.kontingen);
-      setEvents(evRes.data.events);
+      setEvents(evRes.data.events || []);
+      setEventsSelesai(evRes.data.eventsSelesai || []);
 
       if (kRes.data.kontingen) {
         const ekRes = await api.get('/me/event-kontingen');
@@ -61,12 +65,23 @@ export default function Dashboard() {
   }
 
   async function daftarEvent(eventId) {
+    if (mendaftarId) return;
+
     setError('');
+    setMendaftarId(eventId);
+
     try {
-      await api.post('/me/kontingen/daftar-event', { event_id: eventId });
+      await api.post('/me/kontingen/daftar-event', {
+        event_id: eventId,
+      });
+
       await muatSemua();
     } catch (err) {
-      setError(err.response?.data?.message || 'Gagal mendaftar ke event.');
+      setError(
+        err.response?.data?.message || 'Gagal mendaftar ke event.'
+      );
+    } finally {
+      setMendaftarId(null);
     }
   }
 
@@ -164,6 +179,9 @@ export default function Dashboard() {
                   >
                     <div className="min-w-0">
                       <div className="font-bold text-white truncate">{ek.event_nama}</div>
+                      {ek.event_selesai && (
+                        <span className="text-xs text-white/40">Event selesai</span>
+                      )}
                       <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                         <span className="text-xs text-white/40 font-mono">{ek.jumlah_atlet} atlet · {ek.jumlah_official} official</span>
                         <span className={`badge ${badgeKelas(ek.status_pembayaran)}`}>{ek.status_pembayaran}</span>
@@ -177,49 +195,40 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Event Tersedia */}
+        {/* Daftar event */}
         {kontingen && (
-          <div className="mt-8">
-            <p className="font-mono text-[10px] tracking-[1.5px] uppercase text-white/35 mb-2">Buka Pendaftaran</p>
-            <h2 className="font-display uppercase text-xl mb-4 tracking-wide">Event Tersedia</h2>
+          <div className="mt-8 min-w-0 space-y-8">
+            <EventGallery
+              title="Event Tersedia"
+              events={events.filter(
+                (event) => !eventKontingen.some(
+                  (ek) => ek.event_id === event.id
+                )
+              )}
+              emptyMessage={
+                events.length
+                  ? 'Semua event tersedia sudah diikuti.'
+                  : 'Belum ada event mendatang atau berlangsung.'
+              }
+              onRegister={(event) => daftarEvent(event.id)}
+              busy={Boolean(mendaftarId)}
+            />
 
-            {events.filter((ev) => !eventKontingen.some((ek) => ek.event_id === ev.id)).length === 0 ? (
-              <div className="kartu p-8 sm:p-10 text-center">
-                <div className="w-14 h-14 rounded-2xl bg-yosilat-gold/10 flex items-center justify-center mx-auto mb-4">
-                  <CalendarX size={24} className="text-yosilat-gold/60" />
-                </div>
-                <h3 className="font-display uppercase text-lg tracking-wide mb-1.5">
-                  {events.length === 0 ? 'Belum Ada Event Dibuka' : 'Semua Event Sudah Diikuti'}
-                </h3>
-                <p className="text-white/40 text-sm max-w-sm mx-auto">
-                  {events.length === 0
-                    ? 'Panitia belum mempublikasikan event baru. Pantau terus halaman ini, event akan muncul otomatis begitu dibuka.'
-                    : 'Kontingen kamu sudah terdaftar di semua event yang tersedia saat ini.'}
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {events
-                  .filter((ev) => !eventKontingen.some((ek) => ek.event_id === ev.id))
-                  .map((ev) => (
-                    <div key={ev.id} className="kartu p-4 sm:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:border-yosilat-gold/40 border border-transparent transition-colors">
-                      <div className="min-w-0">
-                        <div className="font-bold text-white truncate">{ev.nama}</div>
-                        <div className="flex items-center gap-3 text-xs text-white/40 mt-1.5 font-mono flex-wrap">
-                          <span className="flex items-center gap-1"><MapPin size={12} /> {ev.lokasi}</span>
-                          <span className="flex items-center gap-1"><Calendar size={12} /> {ev.tanggal_mulai}</span>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => daftarEvent(ev.id)}
-                        className="btn btn-emas btn-kecil shrink-0 w-full sm:w-auto"
-                      >
-                        Daftar
-                      </button>
-                    </div>
-                  ))}
-              </div>
-            )}
+            <EventGallery
+              title="Event yang Sudah Dilaksanakan"
+              eyebrow="Riwayat Kejuaraan"
+              events={eventsSelesai}
+              emptyMessage="Belum ada event yang selesai."
+              getViewAction={(event) => {
+                const terdaftar = eventKontingen.find(
+                  (ek) => ek.event_id === event.id
+                );
+
+                return terdaftar
+                  ? () => navigate('/event/' + terdaftar.id)
+                  : undefined;
+              }}
+            />
           </div>
         )}
       </div>

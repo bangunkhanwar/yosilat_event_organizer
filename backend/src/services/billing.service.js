@@ -43,8 +43,8 @@ async function hitungTotalAtletIds(atletIds) {
 
 // Hitung ulang jumlah tagihan semua kwitansi berstatus "menunggu_pembayaran"
 // milik sebuah kontingen, berdasarkan atlet yang sudah ter-link (pembayaran_id).
-async function hitungUlangTagihan(eventKontingenId) {
-  await pool.query(
+async function hitungUlangTagihan(eventKontingenId, db = pool) {
+  await db.query(
     `
       UPDATE pembayaran p
       SET jumlah_tagihan = COALESCE((

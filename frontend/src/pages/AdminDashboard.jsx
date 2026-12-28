@@ -6,8 +6,48 @@ import {
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import JurusPicker from '../components/JurusPicker';
+import AtletSelect from '../components/AtletSelect';
 import { useAuth } from '../context/AuthContext';
 
+
+function useAdminViewState(key, fallback, allowedValues) {
+  const storageKey = `yosilat-admin-view:${key}`;
+  const [value, setValue] = useState(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(storageKey));
+      const validType = Array.isArray(fallback)
+        ? Array.isArray(saved) && saved.every((item) => typeof item === 'string')
+        : typeof saved === typeof fallback;
+
+      if (!validType) return fallback;
+      if (
+        typeof fallback === 'number'
+        && (!Number.isSafeInteger(saved) || saved < 1)
+      ) {
+        return fallback;
+      }
+      if (allowedValues && !allowedValues.includes(saved)) return fallback;
+
+      return saved;
+    } catch {
+      return fallback;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(storageKey, JSON.stringify(value));
+    } catch {}
+  }, [storageKey, value]);
+
+  return [value, setValue];
+}
+
+function useAdminPage(key, total, perPage = 10) {
+  const [requestedPage, setPage] = useAdminViewState(key, 1);
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
+  return [Math.min(requestedPage, totalPages), setPage];
+}
 
 const badgeKelas = (status) => {
   const s = (status || '').toLowerCase();
@@ -19,7 +59,11 @@ const badgeKelas = (status) => {
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const { logout, profile } = useAuth();
-  const [activeTab, setActiveTab] = useState('events');
+  const [activeTab, setActiveTab] = useAdminViewState(
+    'activeTab',
+    'events',
+    ['events', 'kontingen', 'atlet', 'official', 'master', 'rekening']
+  );
   const [mobileTabOpen, setMobileTabOpen] = useState(false);
 
   const [summary, setSummary] = useState({ events: 0, kontingen: 0, atlet: 0, official: 0 });
@@ -265,12 +309,12 @@ function Pagination({ page, total, perPage = 10, onPage }) {
 function EventsTab({ navigate }) {
   const [events, setEvents] = useState([]);
   const [form, setForm] = useState({
-    nama: '', deskripsi: '', tanggal_mulai: '', tanggal_selesai: '',
+    nama: '', deskripsi: '', tanggal_mulai: '', tanggal_selesai: '', tanggal_penutupan_pendaftaran: '',
     lokasi: '', biaya_tanding: '', biaya_jurus: '', status: 'draft',
   });
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useAdminPage('events.page', events.length);
 
   const fetchEvents = async () => {
     try {
@@ -307,6 +351,7 @@ function EventsTab({ navigate }) {
     setForm({
       nama: ev.nama, deskripsi: ev.deskripsi || '', tanggal_mulai: ev.tanggal_mulai || '',
       tanggal_selesai: ev.tanggal_selesai || '', lokasi: ev.lokasi || '',
+      tanggal_penutupan_pendaftaran: ev.tanggal_penutupan_pendaftaran || '',
       biaya_tanding: ev.biaya_tanding, biaya_jurus: ev.biaya_jurus, status: ev.status,
     });
     setEditingId(ev.id);
@@ -359,6 +404,7 @@ function EventsTab({ navigate }) {
 
                 <input
                   type="date"
+                  required={form.status === 'publish'}
                   value={form.tanggal_mulai}
                   max={form.tanggal_selesai || undefined}
                   onClick={(e) => {
@@ -380,6 +426,7 @@ function EventsTab({ navigate }) {
 
                 <input
                   type="date"
+                  required={form.status === 'publish'}
                   value={form.tanggal_selesai}
                   min={form.tanggal_mulai || undefined}
                   onClick={(e) => {
@@ -395,6 +442,23 @@ function EventsTab({ navigate }) {
                   }
                 />
               </div>
+              <div className="field sm:col-span-2">
+                <label>Penutupan Pendaftaran</label>
+                <input
+                  type="date"
+                  required={form.status === 'publish'}
+                  value={form.tanggal_penutupan_pendaftaran}
+                  max={form.tanggal_selesai || form.tanggal_mulai || undefined}
+                  onChange={(e) => setForm({
+                    ...form,
+                    tanggal_penutupan_pendaftaran: e.target.value,
+                  })}
+                />
+                <p className="text-xs text-white/45 mt-2">
+                  Pendaftaran ditutup setelah pukul 23.59 WIB pada tanggal ini.
+                </p>
+              </div>
+
               <div className="field">
                 <label>Lokasi</label>
                 <input placeholder="Kota / Venue" value={form.lokasi} onChange={(e) => setForm({ ...form, lokasi: e.target.value })} />
@@ -442,6 +506,9 @@ function EventsTab({ navigate }) {
                 <td className="p-3 font-medium text-white">{ev.nama}</td>
                 <td className="p-3 text-white/50 text-xs">
                   {ev.tanggal_mulai} – {ev.tanggal_selesai}
+                  <div className="text-yosilat-gold/65 mt-1">
+                    Tutup daftar: {ev.tanggal_penutupan_pendaftaran || 'Belum diatur'}
+                  </div>
                 </td>
                 <td className="p-3">
                   <span className={`badge ${badgeKelas(ev.status)}`}>{ev.status}</span>
@@ -486,7 +553,7 @@ function KontingenTab() {
   const [form, setForm] = useState({ nama_kontingen: '', no_telp: '', alamat: '', email: '' });
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useAdminPage('kontingen.page', kontingenList.length);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [createForm, setCreateForm] = useState({
@@ -697,12 +764,18 @@ function AtletTab() {
   const [atletList, setAtletList] = useState([]);
   const [events, setEvents] = useState([]);
   const [eventKontingenList, setEventKontingenList] = useState([]);
-  const [selectedEvents, setSelectedEvents] = useState([]);
-  const [selectedEKs, setSelectedEKs] = useState([]);
+  const [selectedEvents, setSelectedEvents] = useAdminViewState('atlet.events', []);
+  const [selectedEKs, setSelectedEKs] = useAdminViewState('atlet.kontingen', []);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [editingAtletIds, setEditingAtletIds] = useState([]);
   const [kategoriJurusList, setKategoriJurusList] = useState([]);
-  const [page, setPage] = useState(1);
+  const [kategoriUsiaList, setKategoriUsiaList] = useState([]);
+  const [kelasTandingList, setKelasTandingList] = useState([]);
+  const [isTanding, setIsTanding] = useState(true);
+  const [isJurus, setIsJurus] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [page, setPage] = useAdminPage('atlet.page', atletList.length);
   const [form, setForm] = useState({
     nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
     tinggi_badan: '', berat_badan: '', no_telp: '', email: '', daftar: 'PEMULA',
@@ -714,25 +787,34 @@ function AtletTab() {
     setEvents(res.data.events);
   };
 
-  const fetchKategoriJurus = async () => {
-    try {
-      const res = await api.get('/admin/master/kategori-jurus');
-      setKategoriJurusList(res.data.kategoriJurus || []);
-    } catch (err) { console.error(err); }
+    const fetchMasterAtlet = async () => {
+      try {
+        const [usia, kelas, jurus] = await Promise.all([
+          api.get('/master/kategori-usia'),
+          api.get('/master/kelas-tanding'),
+          api.get('/master/kategori-jurus'),
+        ]);
+        setKategoriUsiaList(usia.data.kategoriUsia || []);
+        setKelasTandingList(kelas.data.kelasTanding || []);
+        setKategoriJurusList(jurus.data.kategoriJurus || []);
+      } catch (err) {
+        alert(err.response?.data?.message || 'Gagal memuat pilihan kategori atlet.');
+      }
+    };
+
+  const filteredKelas = kelasTandingList.filter((kelas) =>
+    Number(kelas.kategori_usia_id) === Number(form.kategori_usia_id)
+    && kelas.gender === form.jenis_kelamin
+    && Number(form.berat_badan) >= Number(kelas.bb_min)
+    && Number(form.berat_badan) <= Number(kelas.bb_max)
+  );
+
+  const toggleJenis = (jenis) => {
+    if (jenis === 'TANDING') setIsTanding((prev) => !prev);
+    else setIsJurus((prev) => !prev);
   };
 
-  const toggleJurusAdmin = (id) => {
-    const cur = form.kategori_jurus_id || [];
-    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-    setForm({ ...form, kategori_jurus_id: next });
-  };
 
-  const semuaJurusAdminDipilih = kategoriJurusList.length > 0 && (form.kategori_jurus_id || []).length === kategoriJurusList.length;
-
-  const togglePilihSemuaJurusAdmin = () => {
-    const next = semuaJurusAdminDipilih ? [] : kategoriJurusList.map((j) => j.id);
-    setForm({ ...form, kategori_jurus_id: next });
-  };
 
   const fetchEK = async (eventIds) => {
     if (!eventIds.length) { setEventKontingenList([]); return; }
@@ -751,50 +833,128 @@ function AtletTab() {
       const merged = results.flatMap((r, i) => {
         const ekId = selectedEKs[i];
         const ekInfo = eventKontingenList.find((ek) => ek.event_kontingen_id === ekId);
-        return r.data.atlet.map((a) => ({ ...a, nama_kontingen: ekInfo?.nama_kontingen || '-' }));
+        return r.data.atlet.map((a) => ({ ...a, nama_kontingen: ekInfo?.nama_kontingen || r.data.eventKontingen?.nama_kontingen || '-' }));
       });
       setAtletList(merged);
     } catch (err) { console.error(err); }
   };
 
-  useEffect(() => { fetchEvents(); fetchKategoriJurus(); }, []);
+  useEffect(() => { fetchEvents(); fetchMasterAtlet(); }, []);
   useEffect(() => { fetchEK(selectedEvents); }, [selectedEvents]);
   useEffect(() => { fetchAtlet(); }, [selectedEKs]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+
+    if (!editingId && selectedEKs.length !== 1) {
+      alert('Pilih tepat satu kontingen sebelum menambah atlet.');
+      return;
+    }
+    if (!isTanding && !isJurus) {
+      alert('Pilih minimal satu kategori: Tanding atau Jurus.');
+      return;
+    }
+    if (!form.kategori_usia_id) {
+      alert('Pilih Kategori Usia terlebih dahulu.');
+      return;
+    }
+    if (isTanding && !filteredKelas.some((kelas) =>
+      String(kelas.id) === String(form.kelas_tanding_id)
+    )) {
+      alert('Pilih Kelas Tanding yang sesuai usia, jenis kelamin, dan berat badan.');
+      return;
+    }
+    if (isJurus && !form.kategori_jurus_id.length) {
+      alert('Pilih minimal satu Kategori Jurus.');
+      return;
+    }
+
+    const dihapus = editingId
+      ? atletList.filter((row) => editingAtletIds.includes(row.id)
+        && ((row.jenis_tanding_jurus === 'TANDING' && !isTanding)
+          || (row.jenis_tanding_jurus === 'JURUS' && !isJurus)))
+      : [];
+
+    if (dihapus.some((row) => row.pembayaran_id)) {
+      alert('Kategori yang sudah terhubung tagihan tidak dapat dihapus melalui edit atlet.');
+      return;
+    }
+    if (dihapus.length && !window.confirm(
+      `Pendaftaran ${dihapus.map((row) => row.jenis_tanding_jurus).join(' + ')} akan dihapus. Lanjutkan?`
+    )) return;
+
+    setSaving(true);
     try {
-      if (!editingId && selectedEKs.length !== 1) {
-        alert('Pilih tepat satu kontingen sebelum menambah atlet.');
-        return;
+      const jenisList = [
+        ...(isTanding ? ['TANDING'] : []),
+        ...(isJurus ? ['JURUS'] : []),
+      ];
+      const payload = {
+        ...form,
+        event_kontingen_id: selectedEKs[0],
+        jenis_tanding_jurus: jenisList[0],
+        jenis_list: jenisList,
+      };
+
+      if (editingId) {
+        await api.put(`/admin/atlet/${editingId}`, {
+          ...payload,
+          atlet_ids: editingAtletIds,
+        });
+      } else {
+        await api.post('/admin/atlet', payload);
       }
 
-      const payload = { ...form, event_kontingen_id: selectedEKs[0] };
-      if (editingId) await api.put(`/admin/atlet/${editingId}`, payload);
-      else await api.post('/admin/atlet', payload);
-      fetchAtlet();
+      await fetchAtlet();
       setShowForm(false);
       setEditingId(null);
+      setEditingAtletIds([]);
     } catch (err) {
       alert(err.response?.data?.message || 'Gagal menyimpan');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleEdit = (a) => {
+    const terkait = atletList.filter((row) =>
+      row.event_kontingen_id === a.event_kontingen_id
+      && row.nik === a.nik
+      && row.nama_lengkap === a.nama_lengkap
+    );
+    const grup = terkait.length ? terkait : [a];
+    const tanding = grup.find((row) => row.jenis_tanding_jurus === 'TANDING');
+    const jurusIds = [...new Set(grup
+      .filter((row) => row.jenis_tanding_jurus === 'JURUS')
+      .flatMap((row) => row.kategori_jurus_ids?.length
+        ? row.kategori_jurus_ids
+        : row.kategori_jurus_id ? [row.kategori_jurus_id] : [])
+      .map(Number))];
+
+    setIsTanding(Boolean(tanding));
+    setIsJurus(grup.some((row) => row.jenis_tanding_jurus === 'JURUS'));
+    setEditingAtletIds(grup.map((row) => row.id));
     setForm({
-      nama_lengkap: a.nama_lengkap, nik: a.nik, jenis_kelamin: a.jenis_kelamin,
-      tempat_lahir: a.tempat_lahir, tanggal_lahir: (a.tanggal_lahir || '').slice(0, 10),
-      tinggi_badan: a.tinggi_badan, berat_badan: a.berat_badan,
-      no_telp: a.no_telp || '', email: a.email || '', daftar: a.daftar,
+      nama_lengkap: a.nama_lengkap,
+      nik: a.nik,
+      jenis_kelamin: a.jenis_kelamin,
+      tempat_lahir: a.tempat_lahir,
+      tanggal_lahir: (a.tanggal_lahir || '').slice(0, 10),
+      tinggi_badan: a.tinggi_badan,
+      berat_badan: a.berat_badan,
+      no_telp: a.no_telp || '',
+      email: a.email || '',
+      daftar: a.daftar,
       jenis_tanding_jurus: a.jenis_tanding_jurus,
-      kategori_usia_id: a.kategori_usia_id || '', kelas_tanding_id: a.kelas_tanding_id || '',
-      kategori_jurus_id: (a.kategori_jurus_ids && a.kategori_jurus_ids.length)
-        ? a.kategori_jurus_ids
-        : (a.kategori_jurus_id ? [a.kategori_jurus_id] : []),
+      kategori_usia_id: a.kategori_usia_id || '',
+      kelas_tanding_id: tanding?.kelas_tanding_id || '',
+      kategori_jurus_id: jurusIds,
     });
     setEditingId(a.id);
     setShowForm(true);
   };
+
 
   const handleDelete = async (id) => {
     if (!confirm('Hapus atlet?')) return;
@@ -826,6 +986,9 @@ function AtletTab() {
                 return;
               }
 
+              setIsTanding(true);
+              setIsJurus(false);
+              setEditingAtletIds([]);
               setShowForm(true); setEditingId(null);
               setForm({
                 nama_lengkap: '', nik: '', jenis_kelamin: 'PUTRA', tempat_lahir: '', tanggal_lahir: '',
@@ -841,24 +1004,103 @@ function AtletTab() {
       </div>
 
       {showForm && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="kartu p-6 sm:p-8 w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-kuat">
-            <h2 className="font-display uppercase text-xl text-yosilat-gold mb-6 tracking-wide">
-              {editingId ? 'Edit' : 'Tambah'} Atlet
-            </h2>
-            <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="fixed inset-0 bg-black/70 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="kartu p-5 sm:p-6 w-full max-w-2xl shadow-kuat my-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-display uppercase text-lg text-yosilat-gold tracking-wide">
+                {editingId ? 'Edit' : 'Tambah'} Atlet
+              </h2>
+              <button
+                type="button"
+                disabled={saving}
+                aria-label="Tutup form atlet"
+                onClick={() => setShowForm(false)}
+                className="text-white/50 hover:text-white disabled:opacity-40"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[70vh] overflow-y-auto pr-1">
               <div className="field"><label>Nama Lengkap</label><input required value={form.nama_lengkap} onChange={(e) => setForm({ ...form, nama_lengkap: e.target.value })} /></div>
               <div className="field"><label>NIK</label><input required value={form.nik} onChange={(e) => setForm({ ...form, nik: e.target.value })} /></div>
-              <div className="field"><label>Jenis Kelamin</label><select value={form.jenis_kelamin} onChange={(e) => setForm({ ...form, jenis_kelamin: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="PUTRA">Putra</option><option value="PUTRI">Putri</option></select></div>
+              <div className="field"><label>Jenis Kelamin</label><select value={form.jenis_kelamin} onChange={(e) => setForm({ ...form, jenis_kelamin: e.target.value, kelas_tanding_id: '' })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="PUTRA">Putra</option><option value="PUTRI">Putri</option></select></div>
               <div className="field"><label>Tempat Lahir</label><input required value={form.tempat_lahir} onChange={(e) => setForm({ ...form, tempat_lahir: e.target.value })} /></div>
-              <div className="field"><label>Tanggal Lahir</label><input type="date" required value={form.tanggal_lahir} onChange={(e) => setForm({ ...form, tanggal_lahir: e.target.value })} /></div>
+              <div className="field"><label>Tanggal Lahir</label><input type="date" required value={form.tanggal_lahir} onChange={(e) => setForm({ ...form, tanggal_lahir: e.target.value, kategori_usia_id: '', kelas_tanding_id: '' })} /></div>
               <div className="field"><label>Tinggi (cm)</label><input type="number" step="0.1" required value={form.tinggi_badan} onChange={(e) => setForm({ ...form, tinggi_badan: e.target.value })} /></div>
-              <div className="field"><label>Berat (kg)</label><input type="number" step="0.1" required value={form.berat_badan} onChange={(e) => setForm({ ...form, berat_badan: e.target.value })} /></div>
+              <div className="field"><label>Berat (kg)</label><input type="number" step="0.1" required value={form.berat_badan} onChange={(e) => setForm({ ...form, berat_badan: e.target.value, kelas_tanding_id: '' })} /></div>
               <div className="field"><label>No. Telepon</label><input value={form.no_telp} onChange={(e) => setForm({ ...form, no_telp: e.target.value })} /></div>
               <div className="field"><label>Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
               <div className="field"><label>Kategori Daftar</label><select value={form.daftar} onChange={(e) => setForm({ ...form, daftar: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="PEMULA">Pemula</option><option value="PRESTASI">Prestasi</option></select></div>
-              <div className="field"><label>Tanding/Jurus</label><select value={form.jenis_tanding_jurus} onChange={(e) => setForm({ ...form, jenis_tanding_jurus: e.target.value })} className="p-3 rounded-lg bg-yosilat-black border border-white/10 text-white"><option value="TANDING">Tanding</option><option value="JURUS">Jurus</option></select></div>
-              {form.jenis_tanding_jurus === 'JURUS' && (
+              <div className="sm:col-span-2">
+                <AtletSelect
+                  id="admin-atlet-kategori-usia"
+                  label="Kategori Usia"
+                  value={form.kategori_usia_id}
+                  onChange={(value) => setForm((prev) => ({
+                    ...prev,
+                    kategori_usia_id: value,
+                    kelas_tanding_id: '',
+                  }))}
+                  options={kategoriUsiaList.map((usia) => ({
+                    value: usia.id,
+                    label: usia.nama,
+                    description: `${Number(usia.usia_min)}–${Number(usia.usia_maks)} tahun`,
+                  }))}
+                  placeholder="Pilih atau cari kategori usia..."
+                  disabled={saving}
+                  hint="Pilih kategori usia sesuai tanggal lahir dan tanggal event."
+                />
+              </div>
+
+              <div className="sm:col-span-2 flex gap-3">
+                {['TANDING', 'JURUS'].map((jenis) => {
+                  const aktif = jenis === 'TANDING' ? isTanding : isJurus;
+                  return (
+                    <button
+                      key={jenis}
+                      type="button"
+                      aria-pressed={aktif}
+                      onClick={() => toggleJenis(jenis)}
+                      className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border text-sm font-bold transition-colors ${aktif
+                        ? 'bg-yosilat-gold text-yosilat-black border-yosilat-gold'
+                        : 'bg-yosilat-surface border-yosilat-garis text-white/60'}`}
+                    >
+                      {aktif && <Check size={16} aria-hidden="true" />}
+                      {jenis === 'TANDING' ? 'Tanding' : 'Jurus'}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {isTanding && (
+                <div className="sm:col-span-2">
+                  <AtletSelect
+                    id="admin-atlet-kelas-tanding"
+                    label="Kelas Tanding"
+                    value={form.kelas_tanding_id}
+                    onChange={(value) => setForm((prev) => ({
+                      ...prev,
+                      kelas_tanding_id: value,
+                    }))}
+                    options={filteredKelas.map((kelas) => ({
+                      value: kelas.id,
+                      label: kelas.kode_kelas,
+                      description: `${Number(kelas.bb_min)}–${Number(kelas.bb_max)} kg`,
+                    }))}
+                    placeholder="Pilih atau cari kelas tanding..."
+                    disabled={saving || !form.kategori_usia_id || !form.berat_badan}
+                    hint={!form.kategori_usia_id
+                      ? 'Pilih Kategori Usia terlebih dahulu.'
+                      : !form.berat_badan
+                        ? 'Isi berat badan terlebih dahulu.'
+                        : filteredKelas.length
+                          ? 'Kelas sudah difilter sesuai usia, jenis kelamin, dan berat badan.'
+                          : 'Belum ada kelas yang sesuai. Periksa kategori usia, berat badan, dan master kelas.'}
+                  />
+                </div>
+              )}
+
+              {isJurus && (
                 <JurusPicker
                   options={kategoriJurusList}
                   value={form.kategori_jurus_id || []}
@@ -869,8 +1111,12 @@ function AtletTab() {
                 />
               )}
               <div className="sm:col-span-2 flex gap-3 mt-2">
-                <button type="submit" className="btn btn-emas flex-1">Simpan</button>
-                <button type="button" onClick={() => setShowForm(false)} className="btn btn-garis flex-1">Batal</button>
+                <button type="submit" disabled={saving} className="btn btn-emas flex-1 disabled:opacity-50">
+                  {saving ? 'Menyimpan...' : 'Simpan'}
+                </button>
+                <button type="button" disabled={saving} onClick={() => setShowForm(false)} className="btn btn-garis flex-1 disabled:opacity-50">
+                  Batal
+                </button>
               </div>
             </form>
           </div>
@@ -933,12 +1179,12 @@ function OfficialTab() {
   const [officialList, setOfficialList] = useState([]);
   const [events, setEvents] = useState([]);
   const [eventKontingenList, setEventKontingenList] = useState([]);
-  const [selectedEvents, setSelectedEvents] = useState([]);
-  const [selectedEKs, setSelectedEKs] = useState([]);
+  const [selectedEvents, setSelectedEvents] = useAdminViewState('official.events', []);
+  const [selectedEKs, setSelectedEKs] = useAdminViewState('official.kontingen', []);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({ nama_lengkap: '', jenis_kelamin: 'LAKI_LAKI', jabatan: '' });
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useAdminPage('official.page', officialList.length);
 
   const fetchEvents = async () => {
     const res = await api.get('/admin/events');
@@ -969,19 +1215,30 @@ function OfficialTab() {
   useEffect(() => { fetchEK(selectedEvents); }, [selectedEvents]);
   useEffect(() => { fetchOfficial(); }, [selectedEKs]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    try {
-    const payload = { ...form, event_kontingen_id: selectedEKs[0] };
-      if (editingId) await api.put(`/admin/official/${editingId}`, payload);
-      else await api.post('/admin/official', payload);
-      fetchOfficial();
-      setShowForm(false);
-      setEditingId(null);
-    } catch (err) {
-      alert(err.response?.data?.message || 'Gagal menyimpan');
-    }
-  };
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+
+        if (!editingId && selectedEKs.length !== 1) {
+          alert('Pilih tepat satu kontingen sebelum menambah official.');
+          return;
+        }
+
+        try {
+          const payload = { ...form, event_kontingen_id: selectedEKs[0] };
+
+          if (editingId) {
+            await api.put(`/admin/official/${editingId}`, payload);
+          } else {
+            await api.post('/admin/official', payload);
+          }
+
+          await fetchOfficial();
+          setShowForm(false);
+          setEditingId(null);
+        } catch (err) {
+          alert(err.response?.data?.message || 'Gagal menyimpan official.');
+        }
+      };
 
   const handleEdit = (o) => {
     setForm({ nama_lengkap: o.nama_lengkap, jenis_kelamin: o.jenis_kelamin, jabatan: o.jabatan });
@@ -1079,9 +1336,11 @@ function OfficialTab() {
 
 function MasterTab() {
   const [events, setEvents] = useState([]);
-  const [selectedEventId, setSelectedEventId] = useState('');
+  const [selectedEventId, setSelectedEventId] = useAdminViewState('master.event', '');
 
-  const [masterType, setMasterType] = useState('jurus');
+  const [masterType, setMasterType] = useAdminViewState(
+    'master.type', 'jurus', ['jurus', 'tanding']
+  );
 
   const [kategoriUsia, setKategoriUsia] = useState([]);
   const [jurusList, setJurusList] = useState([]);
@@ -1089,15 +1348,14 @@ function MasterTab() {
 
   const [loading, setLoading] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const [filterKategori, setFilterKategori] = useState('');
-  const [filterGender, setFilterGender] = useState('');
+  const [search, setSearch] = useAdminViewState('master.search', '');
+  const [filterKategori, setFilterKategori] = useAdminViewState('master.kategori', '');
+  const [filterGender, setFilterGender] = useAdminViewState('master.gender', '');
 
   const [editData, setEditData] = useState(null);
   const [hargaData, setHargaData] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState(null);
-  const [page, setPage] = useState(1);
 
   const formatRupiah = (value) =>
     new Intl.NumberFormat('id-ID', {
@@ -1133,11 +1391,11 @@ function MasterTab() {
           usiaRes.data.kategoriUsia || []
         );
 
-        if (eventList.length > 0) {
-          setSelectedEventId((current) =>
-            current || eventList[0].id
-          );
-        }
+        setSelectedEventId((current) =>
+          eventList.some((event) => event.id === current)
+            ? current
+            : eventList[0]?.id || ''
+        );
       } catch (err) {
         console.error(err);
 
@@ -1448,9 +1706,14 @@ function MasterTab() {
       );
     });
 
-  // =====================================================
-  // UI
-  // =====================================================
+    const [page, setPage] = useAdminPage(
+      'master.page',
+      masterType === 'jurus' ? filteredJurus.length : filteredTanding.length
+    );
+
+    // =====================================================
+    // UI
+    // =====================================================
 
   return (
     <div>

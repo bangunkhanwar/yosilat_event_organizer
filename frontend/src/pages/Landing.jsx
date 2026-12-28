@@ -1,38 +1,72 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, Calendar, MapPin, Trophy } from 'lucide-react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
+import EventGallery from '../components/EventGallery';
 import api from '../api/client';
 
 export default function Landing() {
   const [events, setEvents] = useState([]);
+  const [eventsSelesai, setEventsSelesai] = useState([]);
+  const [eventLoading, setEventLoading] = useState(true);
+  const [eventError, setEventError] = useState('');
 
   useEffect(() => {
-    api.get('/events')
-      .then((res) => setEvents(res.data.events || []))
-      .catch(() => setEvents([]));
+    let aktif = true;
+
+    const muatEvents = async () => {
+      try {
+        const { data } = await api.get('/events');
+
+        if (!aktif) return;
+
+        setEvents(data.events || []);
+        setEventsSelesai(data.eventsSelesai || []);
+        setEventError('');
+      } catch {
+        if (aktif) {
+          setEventError('Gagal memuat event. Silakan muat ulang halaman.');
+        }
+      } finally {
+        if (aktif) setEventLoading(false);
+      }
+    };
+
+    muatEvents();
+
+    const timer = window.setInterval(muatEvents, 60000);
+    window.addEventListener('focus', muatEvents);
+
+    return () => {
+      aktif = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', muatEvents);
+    };
   }, []);
 
   return (
-    <div className="relative min-h-screen bg-yosilat-black text-white overflow-hidden flex flex-col">
+    <div className="relative isolate min-h-[100dvh] w-full bg-yosilat-black text-white overflow-x-clip flex flex-col">
       {/* backdrop */}
-      <div className="absolute inset-0 bg-yosilat-glow pointer-events-none" />
+      <div className="pointer-events-none absolute inset-0 bg-yosilat-glow opacity-30" />
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {[
-          { top: '18%', left: '-10%', width: '55%', rotate: '-18deg', delay: '0s' },
-          { top: '42%', left: '-15%', width: '70%', rotate: '-10deg', delay: '.7s' },
-          { top: '66%', left: '-10%', width: '48%', rotate: '-22deg', delay: '1.4s' },
-          { top: '82%', left: '-20%', width: '60%', rotate: '-6deg', delay: '2.1s' },
-        ].map((g, i) => (
+          ['18%', '-10%', '55%', '-18deg', '0s'],
+          ['42%', '-15%', '70%', '-10deg', '.7s'],
+          ['66%', '-10%', '48%', '-22deg', '1.4s'],
+          ['82%', '-20%', '60%', '-6deg', '2.1s'],
+        ].map(([top, left, width, rotate, delay], i) => (
           <span
             key={i}
             className="absolute h-[2px] bg-gradient-to-r from-transparent via-yosilat-gold to-transparent animate-sabetan motion-reduce:animate-none motion-reduce:opacity-20"
-            style={{ top: g.top, left: g.left, width: g.width, transform: `rotate(${g.rotate})`, animationDelay: g.delay }}
+            style={{
+              top, left, width,
+              transform: `rotate(${rotate})`,
+              animationDelay: delay,
+            }}
           />
         ))}
       </div>
-
       {/* navbar */}
-      <header className="relative z-10 flex items-center justify-between px-6 sm:px-12 py-6">
+      <header className="relative z-10 w-full flex items-center justify-between px-4 sm:px-8 lg:px-10 2xl:px-12 py-5">
         <div className="flex items-center gap-3">
           <img
             src="/singa.png"
@@ -57,10 +91,12 @@ export default function Landing() {
       </header>
 
       {/* hero */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 text-center py-16">
+      <main className="relative z-10 flex flex-col items-center justify-center px-4 sm:px-8 lg:px-10 text-center py-10 lg:py-12">
         <span className="inline-flex items-center gap-2 font-mono text-[11px] font-bold tracking-[1.5px] uppercase text-yosilat-gold bg-yosilat-gold/10 border border-yosilat-gold/25 px-4 py-1.5 rounded-full mb-8">
           <span className="w-1.5 h-1.5 rounded-full bg-yosilat-gold animate-kedip" />
-          Pendaftaran Dibuka
+          {events.some((event) => event.pendaftaran_dibuka)
+            ? 'Pendaftaran Dibuka'
+            : 'Informasi Kejuaraan'}
         </span>
 
         <h1 className="font-display uppercase text-4xl sm:text-6xl lg:text-7xl leading-[1.1] tracking-wide max-w-4xl">
@@ -80,8 +116,12 @@ export default function Landing() {
             className="group inline-flex items-center justify-center gap-2 bg-yosilat-gold text-yosilat-black font-bold px-8 py-3.5 rounded-full shadow-gold hover:-translate-y-1 active:translate-y-0 active:shadow-none transition-all"
           >
             Masuk / Daftar
-            <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />
+            <ArrowRight
+              size={18}
+              className="group-hover:translate-x-1 transition-transform"
+            />
           </Link>
+
           <Link
             to="/admin/login"
             className="sm:hidden inline-flex items-center justify-center gap-2 border-2 border-yosilat-gold/30 text-yosilat-gold font-bold px-8 py-3.5 rounded-full hover:bg-yosilat-gold hover:text-yosilat-black transition-all"
@@ -91,53 +131,26 @@ export default function Landing() {
         </div>
       </main>
 
-      {/* Event Tersedia */}
-      <section className="relative z-10 px-4 sm:px-12 pb-20 max-w-5xl mx-auto w-full">
-        <div className="text-center mb-8">
-          <p className="font-mono text-[11px] tracking-[1.5px] uppercase text-yosilat-gold/60 mb-2">Kompetisi</p>
-          <h2 className="font-display uppercase text-2xl sm:text-4xl tracking-wide">Event Tersedia</h2>
-        </div>
+      {/* Daftar event */}
+      <div className="relative z-10 w-full min-w-0 px-4 sm:px-8 lg:px-10 2xl:px-12 pb-10 sm:pb-12 space-y-8 sm:space-y-10">
+        <EventGallery
+          title="Event Tersedia"
+          eyebrow="Kompetisi"
+          events={events}
+          loading={eventLoading}
+          error={eventError}
+          emptyMessage="Belum ada event mendatang atau berlangsung."
+        />
 
-        {events.length === 0 ? (
-          <div className="kartu p-8 text-center">
-            <Trophy size={28} className="text-yosilat-gold/50 mx-auto mb-3" />
-            <p className="text-white/40 text-sm">Belum ada event yang dibuka. Pantau terus halaman ini.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {events.map((ev) => (
-              <div key={ev.id} className="kartu p-5 sm:p-6 flex flex-col gap-4 hover:border-yosilat-gold/40 transition-colors">
-                <div>
-                  <h3 className="font-display uppercase text-lg sm:text-xl tracking-wide text-yosilat-gold">{ev.nama}</h3>
-                  {ev.deskripsi && <p className="text-white/50 text-sm mt-2 line-clamp-3">{ev.deskripsi}</p>}
-                </div>
-
-                <div className="space-y-1.5 text-sm text-white/60">
-                  {ev.lokasi && (
-                    <p className="flex items-center gap-2"><MapPin size={14} className="text-white/30" /> {ev.lokasi}</p>
-                  )}
-                  {(ev.tanggal_mulai || ev.tanggal_selesai) && (
-                    <p className="flex items-center gap-2">
-                      <Calendar size={14} className="text-white/30" />
-                      {ev.tanggal_mulai ? ev.tanggal_mulai.slice(0, 10) : ''}
-                      {ev.tanggal_selesai ? ` — ${ev.tanggal_selesai.slice(0, 10)}` : ''}
-                    </p>
-                  )}
-                </div>
-
-                <div className="pt-3 border-t border-yosilat-garis flex items-center justify-end">
-                  <Link
-                    to="/login"
-                    className="inline-flex items-center gap-1.5 text-sm font-bold text-yosilat-gold hover:text-white transition-colors"
-                  >
-                    Daftar Sekarang <ArrowRight size={15} />
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+        <EventGallery
+          title="Event yang Sudah Dilaksanakan"
+          eyebrow="Riwayat Kejuaraan"
+          events={eventsSelesai}
+          loading={eventLoading}
+          error={eventError}
+          emptyMessage="Belum ada event yang selesai."
+        />
+      </div>
     </div>
   );
 }

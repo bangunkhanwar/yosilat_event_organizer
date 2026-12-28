@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -8,6 +9,7 @@ export default function AdminLogin() {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
@@ -71,14 +73,35 @@ export default function AdminLogin() {
               onChange={(e) => setEmail(e.target.value)}
               className="w-full px-4 py-3 rounded-lg bg-yosilat-black border border-white/10 text-white placeholder:text-white/40 focus:outline-none focus:border-yosilat-gold transition-colors"
             />
-            <input
-              type="password"
-              placeholder="Password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-3 rounded-lg bg-yosilat-black border border-white/10 text-white placeholder:text-white/40 focus:outline-none focus:border-yosilat-gold transition-colors"
-            />
+            <div className="relative">
+              <input
+                id="admin-password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Password"
+                aria-label="Password Admin"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-4 pr-12 py-3 rounded-lg bg-yosilat-black border border-white/10 text-white placeholder:text-white/40 focus:outline-none focus:border-yosilat-gold transition-colors"
+              />
+
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                aria-controls="admin-password"
+                aria-pressed={showPassword}
+                title={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg text-white/50 hover:text-yosilat-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-yosilat-gold transition-colors"
+              >
+                {showPassword ? (
+                  <EyeOff size={19} aria-hidden="true" />
+                ) : (
+                  <Eye size={19} aria-hidden="true" />
+                )}
+              </button>
+            </div>
             <button
               type="submit"
               className="btn btn-emas w-full mt-2"

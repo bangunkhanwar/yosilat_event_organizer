@@ -1,4 +1,8 @@
 ﻿const pool = require('../config/db');
+const {
+  PERIODE_EVENT_SQL,
+  PENDAFTARAN_DIBUKA_SQL,
+} = require('../services/event-period.service');
 async function getMilikSaya(req, res) {
   const { rows } = await pool.query('SELECT * FROM kontingen WHERE user_id = $1', [req.user.id]);
   res.json({ kontingen: rows[0] || null });
@@ -25,22 +29,70 @@ async function hapus(req, res) {
 }
 async function daftarEvent(req, res) {
   const { event_id } = req.body;
-  if (!event_id) return res.status(400).json({ message: 'event_id wajib.' });
-  const k = await pool.query('SELECT * FROM kontingen WHERE user_id = $1', [req.user.id]);
-  if (k.rows.length === 0) return res.status(400).json({ message: 'Lengkapi profil kontingen.' });
-  const e = await pool.query("SELECT * FROM events WHERE id = $1 AND status = 'publish'", [event_id]);
-  if (e.rows.length === 0) return res.status(404).json({ message: 'Event tidak ditemukan.' });
+
+  if (!event_id) {
+    return res.status(400).json({ message: 'event_id wajib.' });
+  }
+
+  const k = await pool.query(
+    'SELECT id FROM kontingen WHERE user_id = $1',
+    [req.user.id]
+  );
+
+  if (!k.rows.length) {
+    return res.status(400).json({
+      message: 'Lengkapi profil kontingen.',
+    });
+  }
+
+  const event = await pool.query(
+    `SELECT e.id, ${PERIODE_EVENT_SQL}
+     FROM events e
+     WHERE e.id = $1 AND e.status IN ('publish', 'selesai')`,
+    [event_id]
+  );
+
+  if (!event.rows.length) {
+    return res.status(404).json({ message: 'Event tidak ditemukan.' });
+  }
+
+  if (!event.rows[0].pendaftaran_dibuka) {
+    return res.status(409).json({
+      message: 'Pendaftaran event ditutup atau tanggal penutupan belum diatur.',
+    });
+  }
+
   try {
-    const { rows } = await pool.query('INSERT INTO event_kontingen (event_id, kontingen_id) VALUES ($1,$2) RETURNING *', [event_id, k.rows[0].id]);
+    const { rows } = await pool.query(
+      `INSERT INTO event_kontingen (event_id, kontingen_id)
+       SELECT e.id, $2::uuid
+       FROM events e
+       WHERE e.id = $1 AND ${PENDAFTARAN_DIBUKA_SQL}
+       RETURNING *`,
+      [event_id, k.rows[0].id]
+    );
+
+    if (!rows.length) {
+      return res.status(409).json({
+        message: 'Pendaftaran event sudah ditutup.',
+      });
+    }
+
     res.status(201).json({ eventKontingen: rows[0] });
   } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ message: 'Sudah terdaftar di event ini.' });
+    if (err.code === '23505') {
+      return res.status(409).json({
+        message: 'Sudah terdaftar di event ini.',
+      });
+    }
+
     throw err;
   }
 }
 async function listEventSaya(req, res) {
   const { rows } = await pool.query(
-    `SELECT ek.id, ek.status, ek.created_at, e.id AS event_id, e.nama AS event_nama, e.slug, e.tanggal_mulai, e.tanggal_selesai,
+    `SELECT ek.id, ek.status, ek.created_at, e.id AS event_id, e.nama AS event_nama, e.slug, e.tanggal_mulai, e.tanggal_selesai, e.tanggal_penutupan_pendaftaran,
+       ${PERIODE_EVENT_SQL},
        (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id) AS jumlah_atlet,
        (SELECT COUNT(*) FROM official o WHERE o.event_kontingen_id = ek.id) AS jumlah_official,
        (SELECT COUNT(*) FROM atlet a WHERE a.event_kontingen_id = ek.id AND a.pembayaran_id IS NULL) AS jumlah_atlet_belum_bayar,

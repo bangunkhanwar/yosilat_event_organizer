@@ -44,6 +44,38 @@ async function siapkanAtletAdmin(req) {
   data.kategori_usia_id = hasil.kategoriUsia.id;
   data.kelas_tanding_id = tanding ? hasil.kelasTanding.id : null;
 
+  if (
+    req.body.kategori_usia_id
+    && Number(req.body.kategori_usia_id) !== data.kategori_usia_id
+  ) {
+    gagal(422, `Kategori usia harus ${hasil.kategoriUsia.nama}, sesuai tanggal lahir dan tanggal event.`);
+  }
+
+  if (tanding && req.body.kelas_tanding_id) {
+    const id = Number(req.body.kelas_tanding_id);
+    if (!Number.isInteger(id) || id < 1) {
+      gagal(400, 'Kelas tanding tidak valid.');
+    }
+
+    const result = await pool.query(
+      'SELECT * FROM kelas_tanding WHERE id = $1',
+      [id]
+    );
+    const kelas = result.rows[0];
+
+    if (
+      !kelas
+      || kelas.kategori_usia_id !== data.kategori_usia_id
+      || kelas.gender !== data.jenis_kelamin
+      || !Number.isFinite(params.beratBadan)
+      || params.beratBadan < Number(kelas.bb_min)
+      || params.beratBadan > Number(kelas.bb_max)
+    ) {
+      gagal(422, 'Kelas tanding harus sesuai kategori usia, jenis kelamin, dan berat badan.');
+    }
+    data.kelas_tanding_id = kelas.id;
+  }
+
   let jurus = req.body.kategori_jurus_id;
   if (!tanding && jurus === undefined && current?.jenis_tanding_jurus === 'JURUS') {
     const result = await pool.query(
@@ -1386,47 +1418,205 @@ async function createKontingen(req, res) {
 
 /** POST /api/admin/atlet - admin tambah atlet (perlu event_kontingen_id) */
 async function createAtlet(req, res) {
-  req.body = await siapkanAtletAdmin(req);
-  const {
-    event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
-    tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus,
-    kategori_usia_id, kelas_tanding_id, kategori_jurus_id
-  } = req.body;
+  const rawJenis = req.body.jenis_list ?? req.body.jenis_tanding_jurus;
+  const jenisList = [...new Set(Array.isArray(rawJenis) ? rawJenis : [rawJenis])];
 
-  if (!event_kontingen_id) return res.status(400).json({ message: 'event_kontingen_id wajib.' });
+  if (!jenisList.length || jenisList.some((jenis) => !['TANDING', 'JURUS'].includes(jenis))) {
+    return res.status(400).json({ message: 'Pilih Tanding atau Jurus.' });
+  }
 
-  let kategoriJurusId = null;
-  let kategoriJurusIds = [];
-  if (jenis_tanding_jurus === 'JURUS') {
-    const raw = kategori_jurus_id;
-    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
-    kategoriJurusIds = [...new Set(list.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-    kategoriJurusId = kategoriJurusIds[0] || null;
+  const daftarAtlet = [];
+  for (const jenis of jenisList) {
+    daftarAtlet.push(await siapkanAtletAdmin({
+      params: req.params,
+      body: { ...req.body, jenis_tanding_jurus: jenis },
+    }));
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const tersimpan = [];
+
+    for (const data of daftarAtlet) {
+      const jurusIds = data.jenis_tanding_jurus === 'JURUS'
+        ? data.kategori_jurus_id
+        : [];
+
+      const { rows } = await client.query(
+        `INSERT INTO atlet (
+           event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
+           tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus,
+           kategori_usia_id, kelas_tanding_id, kategori_jurus_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+        [
+          data.event_kontingen_id, data.nama_lengkap, data.nik, data.jenis_kelamin,
+          data.tempat_lahir, data.tanggal_lahir, data.tinggi_badan, data.berat_badan,
+          data.no_telp || null, data.email || null, data.daftar, data.jenis_tanding_jurus,
+          data.kategori_usia_id, data.kelas_tanding_id, jurusIds[0] || null,
+        ]
+      );
+
+      const atlet = rows[0];
+      for (const jurusId of jurusIds) {
+        await client.query(
+          'INSERT INTO atlet_jurus (atlet_id, kategori_jurus_id) VALUES ($1,$2) ON CONFLICT (atlet_id, kategori_jurus_id) DO NOTHING',
+          [atlet.id, jurusId]
+        );
+      }
+      tersimpan.push(atlet);
+    }
+
+    await client.query('COMMIT');
+    res.status(201).json({
+      atlet: tersimpan[0],
+      atletList: tersimpan,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function updateAtletGabungan(req, res) {
+  const gagal = (status, message) => {
+    throw Object.assign(new Error(message), { status });
+  };
+  const rawJenis = req.body.jenis_list;
+  const jenisList = [...new Set(Array.isArray(rawJenis) ? rawJenis : [])];
+
+  if (!jenisList.length || jenisList.some((jenis) => !['TANDING', 'JURUS'].includes(jenis))) {
+    gagal(400, 'Pilih minimal satu kategori: Tanding atau Jurus.');
+  }
+
+  const rawIds = req.body.atlet_ids ?? [req.params.id];
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (
+    !Array.isArray(rawIds) || !rawIds.length
+    || rawIds.some((id) => typeof id !== 'string' || !uuid.test(id))
+  ) {
+    gagal(400, 'Daftar ID atlet tidak valid.');
+  }
+
+  const ids = [...new Set(rawIds.map((id) => id.toLowerCase()))];
+  if (!ids.includes(req.params.id.toLowerCase())) {
+    gagal(400, 'Daftar ID harus memuat atlet yang diedit.');
+  }
+
+  const daftarAtlet = [];
+  for (const jenis of jenisList) {
+    daftarAtlet.push(await siapkanAtletAdmin({
+      params: req.params,
+      body: { ...req.body, jenis_tanding_jurus: jenis },
+    }));
   }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `INSERT INTO atlet (
-         event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
-         tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus,
-         kategori_usia_id, kelas_tanding_id, kategori_jurus_id
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
-      [event_kontingen_id, nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
-       tinggi_badan, berat_badan, no_telp || null, email || null, daftar, jenis_tanding_jurus,
-       kategori_usia_id || null, kelas_tanding_id || null, kategoriJurusId]
+      'SELECT * FROM atlet WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE',
+      [ids]
     );
-    const atlet = rows[0];
-    for (const jId of kategoriJurusIds) {
+
+    const utama = rows.find((row) => row.id === req.params.id.toLowerCase());
+    if (!utama || rows.length !== ids.length) {
+      gagal(404, 'Data atlet tidak ditemukan.');
+    }
+    if (rows.some((row) =>
+      row.event_kontingen_id !== utama.event_kontingen_id
+      || row.nik !== utama.nik
+      || row.nama_lengkap !== utama.nama_lengkap
+    )) {
+      gagal(400, 'Pendaftaran yang diedit harus milik atlet dan kontingen event yang sama.');
+    }
+    if (new Set(rows.map((row) => row.jenis_tanding_jurus)).size !== rows.length) {
+      gagal(409, 'Ada pendaftaran ganda pada jenis yang sama. Rapikan data atlet terlebih dahulu.');
+    }
+
+    const tambahan = await client.query(
+      'SELECT id FROM atlet WHERE event_kontingen_id = $1 AND nik = $2 AND nama_lengkap = $3 AND NOT (id = ANY($4::uuid[])) LIMIT 1',
+      [utama.event_kontingen_id, utama.nik, utama.nama_lengkap, ids]
+    );
+    if (tambahan.rows.length) {
+      gagal(409, 'Data pendaftaran telah berubah. Muat ulang daftar atlet lalu edit kembali.');
+    }
+
+    const dihapus = rows.filter((row) => !jenisList.includes(row.jenis_tanding_jurus));
+    if (dihapus.some((row) => row.pembayaran_id)) {
+      gagal(409, 'Kategori yang sudah terhubung tagihan tidak dapat dihapus melalui edit atlet.');
+    }
+
+    const kolom = [
+      'nama_lengkap', 'nik', 'jenis_kelamin', 'tempat_lahir', 'tanggal_lahir',
+      'tinggi_badan', 'berat_badan', 'no_telp', 'email', 'daftar',
+      'jenis_tanding_jurus', 'kategori_usia_id', 'kelas_tanding_id', 'kategori_jurus_id',
+    ];
+    const tersimpan = [];
+
+    for (const data of daftarAtlet) {
+      const jurusIds = data.jenis_tanding_jurus === 'JURUS'
+        ? data.kategori_jurus_id
+        : [];
+
+      const nilai = kolom.map((key) => {
+        if (key === 'kategori_jurus_id') return jurusIds[0] || null;
+        return data[key] === '' ? null : data[key];
+      });
+
+      const existing = rows.find(
+        (row) => row.jenis_tanding_jurus === data.jenis_tanding_jurus
+      );
+      let result;
+
+      if (existing) {
+        result = await client.query(
+          `UPDATE atlet SET ${kolom.map((key, i) => `${key} = $${i + 1}`).join(', ')}
+           WHERE id = $${nilai.length + 1} RETURNING *`,
+          [...nilai, existing.id]
+        );
+      } else {
+        const insertKolom = [
+          'event_kontingen_id', ...kolom, 'pas_foto', 'kartu_keluarga', 'ktp',
+        ];
+        const insertNilai = [
+          utama.event_kontingen_id, ...nilai,
+          utama.pas_foto, utama.kartu_keluarga, utama.ktp,
+        ];
+
+        result = await client.query(
+          `INSERT INTO atlet (${insertKolom.join(', ')})
+           VALUES (${insertNilai.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`,
+          insertNilai
+        );
+      }
+
+      const atlet = result.rows[0];
       await client.query(
-        'INSERT INTO atlet_jurus (atlet_id, kategori_jurus_id) VALUES ($1,$2) ON CONFLICT (atlet_id, kategori_jurus_id) DO NOTHING',
-        [atlet.id, jId]
+        'DELETE FROM atlet_jurus WHERE atlet_id = $1',
+        [atlet.id]
+      );
+      for (const jurusId of jurusIds) {
+        await client.query(
+          'INSERT INTO atlet_jurus (atlet_id, kategori_jurus_id) VALUES ($1,$2)',
+          [atlet.id, jurusId]
+        );
+      }
+      tersimpan.push(atlet);
+    }
+
+    if (dihapus.length) {
+      await client.query(
+        'DELETE FROM atlet WHERE id = ANY($1::uuid[])',
+        [dihapus.map((row) => row.id)]
       );
     }
+
+    await hitungUlangTagihan(utama.event_kontingen_id, client);
     await client.query('COMMIT');
-    await hitungUlangTagihan(event_kontingen_id);
-    res.status(201).json({ atlet });
+    res.json({ atlet: tersimpan[0], atletList: tersimpan });
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;
@@ -1437,6 +1627,9 @@ async function createAtlet(req, res) {
 
 /** PUT /api/admin/atlet/:id - update atlet oleh admin */
 async function updateAtlet(req, res) {
+  if (req.body.jenis_list !== undefined) {
+    return updateAtletGabungan(req, res);
+  }
   req.body = await siapkanAtletAdmin(req);
   const { nama_lengkap, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, tinggi_badan, berat_badan, no_telp, email, daftar, jenis_tanding_jurus, kategori_usia_id, kelas_tanding_id, kategori_jurus_id } = req.body;
 

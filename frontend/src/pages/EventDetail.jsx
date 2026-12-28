@@ -41,6 +41,8 @@ export default function EventDetail() {
   const [pembayaranList, setPembayaranList] = useState([]);
   const [rekeningList, setRekeningList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [eventInfo, setEventInfo] = useState(null);
+  const pendaftaranDibuka = eventInfo?.pendaftaran_dibuka === true;
   const [error, setError] = useState('');
 
   const [notif, setNotif] = useState('');
@@ -78,7 +80,7 @@ export default function EventDetail() {
   const muatData = async () => {
     try {
       setLoading(true);
-      const [atletRes, officialRes, pembayaranRes, usiaRes, kelasRes, jurusRes, rekeningRes] = await Promise.all([
+      const [atletRes, officialRes, pembayaranRes, usiaRes, kelasRes, jurusRes, rekeningRes, eventRes] = await Promise.all([
         api.get(`/me/event-kontingen/${ekId}/atlet`),
         api.get(`/me/event-kontingen/${ekId}/official`),
         api.get(`/me/event-kontingen/${ekId}/pembayaran`),
@@ -86,6 +88,7 @@ export default function EventDetail() {
         api.get('/master/kelas-tanding'),
         api.get('/master/kategori-jurus'),
         api.get('/master/rekening'),
+        api.get('/me/event-kontingen'),
       ]);
       setAtletList(atletRes.data.atlet);
       setOfficialList(officialRes.data.official);
@@ -94,6 +97,16 @@ export default function EventDetail() {
       setKelasTandingList(kelasRes.data.kelasTanding);
       setKategoriJurusList(jurusRes.data.kategoriJurus);
       setRekeningList(rekeningRes.data.rekening || []);
+
+      const currentEvent = (eventRes.data.eventKontingen || []).find(
+        (event) => event.id === ekId
+      );
+
+      if (!currentEvent) {
+        throw new Error('Event tidak ditemukan.');
+      }
+
+      setEventInfo(currentEvent);
     } catch (err) {
       setError(err.response?.data?.message || 'Gagal memuat data');
     } finally {
@@ -125,6 +138,11 @@ export default function EventDetail() {
   const tambahAtlet = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (!pendaftaranDibuka) {
+      setError('Pendaftaran atlet baru sudah ditutup.');
+      return;
+    }
 
     if (!isTanding && !isJurus) {
       setError('Pilih minimal satu kategori: Tanding atau Jurus.');
@@ -176,6 +194,7 @@ export default function EventDetail() {
       setShowAtletForm(false);
     } catch (err) {
       setError(err.response?.data?.message || 'Gagal menambah atlet');
+      return;
     }
     await muatData();
     tampilkanNotif(
@@ -269,6 +288,11 @@ export default function EventDetail() {
 
   const tambahOfficial = async (e) => {
     e.preventDefault();
+
+    if (!editingOfficialId && !pendaftaranDibuka) {
+      setError('Pendaftaran official baru sudah ditutup.');
+      return;
+    }
     try {
       const formData = new FormData();
       formData.append('nama_lengkap', officialForm.nama_lengkap);
@@ -393,6 +417,21 @@ export default function EventDetail() {
           <ArrowLeft size={16} /> Kembali ke Dashboard
         </button>
 
+        {eventInfo && !pendaftaranDibuka && (
+          <div
+            role="status"
+            className="kartu border-yosilat-gold/30 p-4 mb-6 text-sm text-white/65"
+          >
+            <strong className="block text-yosilat-gold mb-1">
+              {eventInfo.event_selesai
+                ? 'Event telah selesai'
+                : 'Pendaftaran tidak tersedia'}
+            </strong>
+            Pendaftaran atlet dan official baru ditutup.
+            Riwayat pendaftaran dan pembayaran tetap dapat diakses.
+          </div>
+        )}
+
         {notif && (
           <div className="bg-yosilat-hijau/10 border border-yosilat-hijau/40 text-yosilat-hijau rounded-xl p-3.5 mb-6 text-sm font-medium">
             {notif}
@@ -461,7 +500,7 @@ export default function EventDetail() {
                   Pilih Semua Atlet Belum Bayar
                 </label>
                 <button onClick={buatTagihan} disabled={pilihBayar.length === 0} className="btn btn-emas btn-kecil disabled:opacity-40">
-                  Buat Tagihan ({pilihBayar.length})
+                  Lakukan Pembayaran ({pilihBayar.length})
                 </button>
               </div>
               <div className="space-y-1 max-h-52 overflow-y-auto">
@@ -533,6 +572,8 @@ export default function EventDetail() {
               <h2 className="font-display uppercase text-xl tracking-wide">Atlet ({atletList.length})</h2>
             </div>
             <button
+              disabled={!pendaftaranDibuka}
+              title={pendaftaranDibuka ? 'Tambah atlet' : 'Pendaftaran ditutup'}
               onClick={() => {
                 setEditingAtletIds(null);
                 setAtletForm({
@@ -579,7 +620,7 @@ export default function EventDetail() {
             {atletList.length === 0 && <p className="text-white/35 text-sm">Belum ada atlet ditambahkan.</p>}
           </div>
 
-          {showAtletForm && (
+          {showAtletForm && (editingAtletIds || pendaftaranDibuka) && (
             <div className="fixed inset-0 bg-black/70 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
               <div className="kartu p-5 sm:p-6 w-full max-w-2xl shadow-kuat my-6">
                 <div className="flex items-center justify-between mb-4">
@@ -730,8 +771,10 @@ export default function EventDetail() {
               <h2 className="font-display uppercase text-xl tracking-wide">Official ({officialList.length})</h2>
             </div>
             <button
+              disabled={!pendaftaranDibuka}
+              title={pendaftaranDibuka ? 'Tambah official' : 'Pendaftaran ditutup'}
               onClick={() => setShowOfficialForm((s) => !s)}
-              className="btn btn-emas btn-kecil inline-flex items-center gap-1.5"
+              className="btn btn-emas btn-kecil inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus size={16} className={`transition-transform ${showOfficialForm ? 'rotate-45' : ''}`} />
               Tambah
@@ -758,7 +801,7 @@ export default function EventDetail() {
             {officialList.length === 0 && <p className="text-white/35 text-sm">Belum ada official ditambahkan.</p>}
           </div>
 
-          {showOfficialForm && (
+          {showOfficialForm && (editingOfficialId || pendaftaranDibuka) && (
             <div className="fixed inset-0 bg-black/70 flex items-start sm:items-center justify-center z-50 p-4 overflow-y-auto">
               <div className="kartu p-5 sm:p-6 w-full max-w-md shadow-kuat my-6">
                 <div className="flex items-center justify-between mb-4">
